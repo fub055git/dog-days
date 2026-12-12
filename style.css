@@ -208,3 +208,13 @@ details.tick-how { margin: 12px 0 0; }
 .sheet-panel ul.dont { list-style: none; padding: 0; margin-top: 12px; }
 .dont li { color: var(--warn); font-weight: 600; }
 .dont li::before { content: "✕ "; }
+
+/* lump tracker and vet visit */
+.photos.two { grid-template-columns: 1fr 1fr; }
+.spot-check { display: grid; grid-template-columns: 1fr 88px auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.spot-check .x { grid-column: 3; }
+.ask { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+details.ideas { margin: 10px 0 4px; }
+.ideas .tags { margin-top: 8px; }
+.ideas .tag { text-align: left; }
+.spot-check .ph small { display: none; } /* the row already shows the date and size */

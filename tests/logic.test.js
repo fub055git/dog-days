@@ -403,3 +403,55 @@ test('tickCheck counts calendar days since the last check', () => {
   assert.equal(L.tickCheck([{ type: 'wee', t: '2027-01-10T08:00' }], '2027-01-10').days, null);
   assert.equal(L.tickCheck([{ type: 'tick', t: '2027-01-11T08:00' }], '2027-01-10').days, null); // future entry ignored
 });
+
+// ---------- lump tracker and vet sheet ----------
+const check = (date, mm = null, o = {}) => ({ id: 'c' + date + mm, date, mm, note: '', docId: null, ...o });
+const spot = (checks, o = {}) => ({ id: 's1', title: 'Lump, left shoulder', gone: false, vetSeen: null, checks, ...o });
+
+test('spotInfo: size change in date order, and monthly recheck', () => {
+  const i = L.spotInfo(spot([check('2027-02-10', 9), check('2027-01-11', 6), check('2027-02-12')]), '2027-02-20');
+  assert.deepEqual(i, { last: '2027-02-12', size: '6 mm → 9 mm over 30 days', bigger: true, recheck: false });
+  assert.equal(L.spotInfo(spot([check('2027-01-11', 6)]), '2027-02-10').recheck, true);
+  assert.equal(L.spotInfo(spot([check('2027-01-11', 6)]), '2027-02-09').recheck, false);
+  assert.equal(L.spotInfo(spot([check('2027-01-11', 6)], { gone: true }), '2027-06-01').recheck, false);
+  assert.equal(L.spotInfo(spot([check('2027-01-11')]), '2027-01-11').size, '');
+  assert.equal(L.spotInfo(spot([check('2027-01-11', 6), check('2027-01-12', 6)]), '2027-01-12').size, '6 mm, same size over 1 day');
+  assert.equal(L.spotInfo(spot([check('2027-01-11', 9), check('2027-01-21', 6)]), '2027-01-21').bigger, false);
+});
+
+test('validSpot rejects damaged records', () => {
+  assert.ok(L.validSpot(spot([check('2027-01-11', 6.5)], { vetSeen: '2027-01-12' })));
+  for (const bad of [null, spot([]), spot(null), spot([null]), spot([check('nope')]), spot([check('2027-01-11', -1)]), spot([check('2027-01-11', '6')]),
+    spot([check('2027-01-11')], { title: ' ' }), spot([check('2027-01-11')], { vetSeen: 'x' }), spot([check('2027-01-11')], { gone: 'no' }), spot([check('2027-01-11', 1, { docId: 4 })])]) {
+    assert.equal(L.validSpot(bad), false, JSON.stringify(bad));
+  }
+  assert.equal(L.validAsk({ id: 'a', text: 'Ok?' }), true);
+  assert.equal(L.validAsk({ id: 'a', text: '' }), false);
+});
+
+test('validDoc accepts lump photos, but they are not a pickable document type', () => {
+  const data = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]).toString('base64');
+  assert.ok(L.validDoc(doc({ kind: L.SPOT_PHOTO, type: 'image/jpeg', data })));
+  assert.ok(!L.DOC_KINDS.includes(L.SPOT_PHOTO));
+});
+
+const sheetData = (o = {}) => ({ profile: { name: 'Biscuit', breed: 'English Staffy', birthday: '2026-10-10', chip: '900' }, done: {}, log: [], health: [], spots: [], asks: [], ...o });
+test('vetSheet covers what has happened since the last vet visit', () => {
+  const t = L.vetSheet(sheetData({
+    done: { vax1: ['2026-12-05'], prev: ['2027-01-01', '2027-02-01'] },
+    log: [{ type: 'weight', t: '2027-02-01T09:00', kg: 7.2 }, { type: 'weight', t: '2027-02-15T09:00', kg: 8 }, { type: 'wee', t: '2027-02-15T09:00' }],
+    health: [entry({ date: '2027-01-10' }), entry({ id: '2', type: 'symptom', date: '2027-01-05', title: 'Old cough' }), entry({ id: '3', type: 'symptom', date: '2027-02-10', title: 'Itchy paws', note: 'after the park' }),
+      entry({ id: '4', type: 'med', date: '2027-02-11', title: 'Cream' }), entry({ id: '5', type: 'med', date: '2027-01-11', until: '2027-01-20', title: 'Antibiotic' }), entry({ id: '6', date: '2027-02-20', title: 'Today visit' })],
+    spots: [spot([check('2027-02-01', 4), check('2027-02-15', 6)]), spot([check('2027-02-01')], { id: 's2', title: 'Old scab', gone: true })],
+    asks: [{ id: 'q', text: 'Is the lump ok?' }],
+  }), '2027-02-20');
+  for (const want of ['Biscuit, English Staffy, 4 months old, not desexed', '- Is the lump ok?', 'since 10 Jan 2027 (last vet visit)', '- 10 Feb 2027: Itchy paws (after the park)', 'Lump, left shoulder: first noted 1 Feb 2027, 4 mm → 6 mm over 14 days, not yet seen by a vet',
+    'Cream, since 11 Feb 2027', 'Antibiotic, 11 Jan 2027 to 20 Jan 2027', '15 Feb 2027: 8 kg', 'Puppy vaccination 1 of 3: 5 Dec 2026', 'Flea, tick and heartworm: last 1 Feb 2027', 'Intestinal wormer: none logged']) assert.ok(t.includes(want), `missing: ${want}\n${t}`);
+  for (const no of ['Old cough', 'Old scab', 'undefined', 'null', 'NaN']) assert.ok(!t.includes(no), `should not have: ${no}\n${t}`);
+});
+
+test('vetSheet with nothing logged still reads cleanly', () => {
+  const t = L.vetSheet(sheetData({ profile: {} }), '2027-02-20');
+  assert.ok(t.startsWith('My dog, not desexed'));
+  assert.ok(!/undefined|null|NaN|Questions|Symptoms/.test(t), t);
+});

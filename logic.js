@@ -493,6 +493,74 @@
     return health.filter((e) => e.type === 'med' && e.date <= today && (!e.until || e.until >= today));
   }
 
+  // ---------- skin and lump tracker ----------
+  // Spot: { id, title, gone, vetSeen: day | null, checks: [{ id, date, mm: number | null, note, docId: id | null }] }.
+  // docId points at a photo in the documents store. Advice: PDSA and University of Illinois, read 12 Dec 2026.
+  // A lump that shrinks is NOT good news by itself (mast cell tumours come and go), so nothing here says so.
+  const SPOT_PHOTO = 'Skin or lump photo';
+  const SPOT_RECHECK = 30; // PDSA: measure "about once a month"
+  const SPOT_SOONER = ['Getting bigger', 'Changing in look or feel', 'Moving less under the skin', 'Bleeding or weeping', 'Bothering them, or affecting how they move'];
+  function validSpot(s) {
+    return !!s && isStr(s.id) && !!s.id && isStr(s.title) && !!s.title.trim() && typeof s.gone === 'boolean' && (s.vetSeen === null || isDay(s.vetSeen))
+      && Array.isArray(s.checks) && s.checks.length > 0 && s.checks.every((c) => !!c && isStr(c.id) && !!c.id && isDay(c.date)
+        && (c.mm === null || (Number.isFinite(c.mm) && c.mm > 0 && c.mm < 1000)) && isStr(c.note) && (c.docId === null || isStr(c.docId)));
+  }
+  const spotChecks = (s) => s.checks.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)); // oldest first
+  function spotInfo(s, today) {
+    const checks = spotChecks(s), last = checks[checks.length - 1], sized = checks.filter((c) => c.mm);
+    const a = sized[0], b = sized[sized.length - 1];
+    const days = a && b ? diffDays(a.date, b.date) : 0;
+    const size = !b ? '' : a === b ? `${b.mm} mm` : a.mm === b.mm ? `${b.mm} mm, same size over ${days} day${days === 1 ? '' : 's'}` : `${a.mm} mm → ${b.mm} mm over ${days} day${days === 1 ? '' : 's'}`;
+    return { last: last.date, size, bigger: !!b && b.mm > sized[0].mm, recheck: !s.gone && diffDays(last.date, today) >= SPOT_RECHECK };
+  }
+
+  // ---------- vet visit sheet ----------
+  const VET_ASKS = [
+    'Do they need the leptospirosis vaccine?',
+    'Which flea, tick and heartworm product suits them?',
+    'When can they walk where other dogs go?',
+    'When should they be desexed?',
+    'Is their weight on track?',
+    'Can you check the first-aid cards in my app?',
+  ];
+  const validAsk = (q) => !!q && isStr(q.id) && !!q.id && isStr(q.text) && !!q.text.trim();
+  // Plain text to show, share or copy. Covers everything since the last vet visit before today (or the last 90 days).
+  function vetSheet(d, today) {
+    const { profile: p, done, log, health, spots, asks } = d;
+    const out = [];
+    const dm = (day) => { const [y, m, n] = day.split('-').map(Number); return `${n} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`; };
+    const section = (title, lines) => { if (lines.length) out.push('', title, ...lines.map((l) => `- ${l}`)); };
+    const noted = (e) => `${dm(e.date)}: ${e.title}${e.note ? ` (${e.note})` : ''}`;
+    const desc = (a, b) => (a.date < b.date ? 1 : -1);
+
+    out.push([p.name || 'My dog', p.breed, p.birthday && p.birthday <= today ? ageText(p.birthday, today) : '', p.desexed ? 'desexed' : 'not desexed'].filter(Boolean).join(', '));
+    if (p.chip) out.push(`Microchip ${p.chip}`);
+    section('Questions', asks.map((q) => q.text));
+
+    const lastVisit = health.filter((e) => e.type === 'vet' && e.date < today).map((e) => e.date).concat((done.vetcheck || []).filter((x) => x < today)).sort().pop();
+    const since = lastVisit || addDays(today, -90);
+    const recent = health.filter((e) => e.date >= since && e.date <= today).sort(desc);
+    section(`Symptoms and notes since ${dm(since)}${lastVisit ? ' (last vet visit)' : ''}`, recent.filter((e) => e.type === 'symptom' || e.type === 'other').map(noted));
+    section('Skin and lumps', spots.filter((s) => !s.gone).map((s) => {
+      const i = spotInfo(s, today), first = spotChecks(s)[0], note = spotChecks(s).filter((c) => c.note).pop();
+      return `${s.title}: first noted ${dm(first.date)}${i.size ? `, ${i.size}` : ''}, ${s.vetSeen ? `seen by a vet ${dm(s.vetSeen)}` : 'not yet seen by a vet'}${note ? ` (${note.note})` : ''}`;
+    }));
+    const meds = currentMeds(health, today);
+    section('Medicines now', meds.map((m) => `${m.title}, since ${dm(m.date)}${m.until ? ` until ${dm(m.until)}` : ''}${m.note ? ` (${m.note})` : ''}`));
+    section('Medicines finished since then', health.filter((e) => e.type === 'med' && e.until && e.until >= since && e.until < today).map((m) => `${m.title}, ${dm(m.date)} to ${dm(m.until)}`));
+
+    const w = log.filter((e) => e.type === 'weight' && e.kg > 0 && e.t.slice(0, 10) <= today).sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 4);
+    section('Weight', w.map((e) => `${dm(e.t.slice(0, 10))}: ${e.kg} kg`));
+    const last = (id) => (done[id] || []).slice().sort().pop();
+    section('Vaccinations and prevention', [
+      ...['vax1', 'vax2', 'vax3', 'annual'].filter(last).map((id) => `${CARE_TITLES[id]}: ${dm(last(id))}`),
+      last('worm') ? `Intestinal wormer: last ${dm(last('worm'))}` : 'Intestinal wormer: none logged',
+      last('prev') ? `Flea, tick and heartworm${p.preventiveName ? ` (${p.preventiveName})` : ''}: last ${dm(last('prev'))}` : 'Flea, tick and heartworm: none logged',
+    ]);
+    section('Food', p.food ? [p.food] : []);
+    return out.join('\n');
+  }
+
   // ---------- emergency guide ----------
   // Every line comes from the pages named in `src`, read in full on 12 Dec 2026, except the poison
   // card's "don't make them vomit yourself", which is our caution (Vet Voice describes it as the vet's step).
@@ -546,7 +614,7 @@
   // A document as it sits in a backup file. Only PDF and JPEG are let in: a stored web page
   // would run with access to the app's data when opened.
   function validDoc(d) {
-    if (!d || !isStr(d.id) || !d.id || !DOC_KINDS.includes(d.kind) || !isStr(d.title) || !d.title.trim() || !isDay(d.date)
+    if (!d || !isStr(d.id) || !d.id || !(DOC_KINDS.includes(d.kind) || d.kind === SPOT_PHOTO) || !isStr(d.title) || !d.title.trim() || !isDay(d.date)
       || !isStr(d.note) || !Number.isFinite(d.added) || !(d.healthId == null || isStr(d.healthId)) || !isStr(d.data)) return false;
     const start = { 'application/pdf': 'JVBERi', 'image/jpeg': '/9j/' }[d.type];
     return !!start && d.data.startsWith(start) && d.data.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(d.data);
@@ -558,6 +626,7 @@
   const fmtSize = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
   root.DogLogic = {
+    SPOT_PHOTO, SPOT_SOONER, validSpot, spotChecks, spotInfo, VET_ASKS, validAsk, vetSheet,
     EMERGENCY, TICK_SPOTS, tickCheck,
     HEALTH_TYPES, CARE_TITLES, validHealth, healthTimeline, currentMeds,
     DOC_KINDS, DOC_MAX, docFileType, validDoc, fileName, fmtSize,

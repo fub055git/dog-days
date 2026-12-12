@@ -8,8 +8,8 @@
   const P = 'dd_';
   function get(k, fallback) { try { const v = localStorage.getItem(P + k); return v == null ? fallback : JSON.parse(v); } catch (e) { return fallback; } }
   function set(k, v) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) { toast('Could not save: storage is full or blocked'); } }
-  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings', 'health'];
-  const ARRAY_KEYS = ['log', 'sessions', 'enabled', 'health'];
+  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings', 'health', 'spots', 'asks'];
+  const ARRAY_KEYS = ['log', 'sessions', 'enabled', 'health', 'spots', 'asks'];
 
   const S = {
     profile: get('profile', { breed: 'English Staffy' }),
@@ -23,6 +23,8 @@
     ready: get('ready', {}),
     notes: get('notes', {}),
     health: get('health', []),
+    spots: get('spots', []),
+    asks: get('asks', []),
     settings: get('settings', { surface: 'concrete', radius: 10, heatDay: 0 }),
   };
   const save = (k) => set(k, S[k]);
@@ -59,7 +61,10 @@
   function closeSheet() {
     $('#sheet').classList.remove('open');
     if (fullURL) { URL.revokeObjectURL(fullURL); fullURL = null; }
+    dropSheetURLs();
   }
+  let sheetURLs = []; // thumbnails in the lump sheet
+  function dropSheetURLs() { sheetURLs.forEach((u) => URL.revokeObjectURL(u)); sheetURLs = []; }
 
   // ---------- photos (IndexedDB: photos are too big for localStorage) ----------
   // Record: { id, date 'YYYY-MM-DD', note, added (ms), full: Blob (≤1600 px JPEG), thumb: Blob (≤360 px) }.
@@ -161,10 +166,11 @@
   const docsLoaded = DocDB.all().then((list) => { docs = list || []; docsState = 'ready'; }).catch(() => { docsState = 'failed'; });
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-  async function addDocFile(file, healthId) {
+  // `spot` (its title and the check's date) makes it a lump photo: images only, kept out of the Documents card.
+  async function addDocFile(file, healthId, spot) {
     const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
     const kind = L.docFileType(file.type, head);
-    if (!kind) throw new Error('only photos and PDFs can be added');
+    if (!kind || (spot && kind !== 'image')) throw new Error(spot ? 'only photos can be added' : 'only photos and PDFs can be added');
     let blob, date = today();
     if (kind === 'pdf') {
       if (file.size > L.DOC_MAX) throw new Error(`PDF is over ${L.fmtSize(L.DOC_MAX)}`);
@@ -177,7 +183,8 @@
     }
     const h = S.health.find((e) => e.id === healthId);
     const title = h ? h.title : (kind === 'pdf' && file.name.replace(/\.[^.]+$/, '').trim()) || 'Document';
-    const rec = { id: newId(), kind: h && h.type === 'vet' ? 'Vet record' : 'Other', title, date: h ? h.date : date, note: '', healthId: h ? h.id : null, added: Date.now(), type: blob.type, blob };
+    const rec = spot ? { id: newId(), kind: L.SPOT_PHOTO, title: spot.title, date: spot.date, note: '', healthId: null, added: Date.now(), type: blob.type, blob }
+      : { id: newId(), kind: h && h.type === 'vet' ? 'Vet record' : 'Other', title, date: h ? h.date : date, note: '', healthId: h ? h.id : null, added: Date.now(), type: blob.type, blob };
     await DocDB.put(rec);
     docs.push(rec);
     return rec;
@@ -269,6 +276,99 @@
       <button class="btn" data-act="health-new">Add entry</button>
       ${list.length ? list.map(row).join('') : '<p class="muted">Vet visits, medicines and symptoms go here. Anything you mark done in the care schedule shows up too.</p>'}
       ${all.length > 10 ? `<button class="link" data-act="health-all">${showAllHealth ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}</section>`;
+  }
+
+  // ---------- skin and lump tracker ----------
+  const docById = (id) => docs.find((d) => d.id === id);
+  function spotsCard() {
+    const list = S.spots.slice().sort((a, b) => a.gone - b.gone || (L.spotInfo(a, today()).last < L.spotInfo(b, today()).last ? 1 : -1));
+    return `<section class="card"><h2>Skin and lumps</h2>
+      <p class="muted">Feel them over once a week. Have your vet look at every new lump, even a harmless-looking one.</p>
+      <button class="btn" data-act="spot-new">Add a lump or spot</button>
+      ${list.map((s) => {
+        const i = L.spotInfo(s, today());
+        const flag = s.gone ? 'Gone' : !s.vetSeen ? 'Show the vet' : i.bigger ? 'Bigger' : i.recheck ? 'Recheck' : '';
+        return `<button class="row-btn" data-act="spot-open" data-id="${esc(s.id)}"><span>${esc(s.title)}<br><small>${esc([i.size, `checked ${relDays(i.last)}`].filter(Boolean).join(' · '))}</small></span>${flag ? `<span class="chip ${s.gone ? '' : 'st-soon'}">${flag}</span>` : ''}</button>`;
+      }).join('')}</section>`;
+  }
+  const checkFields = () => `<div class="form-row"><label class="block">Date<input id="sp-date" type="date" value="${today()}" max="${today()}"></label>
+      <label class="block">Widest part, mm<input id="sp-mm" type="number" min="0" step="0.5" inputmode="decimal" placeholder="optional"></label></div>
+      <label class="block">What you notice<input id="sp-note" maxlength="300" placeholder="Firm, moves, sore, hair loss…"></label>
+      <label class="btn ghost"><span id="sp-photo-label">Add a photo</span><input id="sp-photo" type="file" accept="image/*" hidden></label>
+      <p class="tiny">Same distance and light each time, with a ruler or coin beside it.</p>`;
+  function spotSheet(id) {
+    const s = S.spots.find((x) => x.id === id);
+    dropSheetURLs();
+    if (!s) {
+      return sheet(`<h2>New lump or spot</h2><label class="block">What and where<input id="sp-title" maxlength="80" placeholder="Lump, left shoulder"></label>
+        ${checkFields()}<button class="btn" data-act="spot-save">Save</button>`);
+    }
+    const i = L.spotInfo(s, today()), checks = L.spotChecks(s);
+    const img = (c) => { const d = c.docId && docById(c.docId); if (!d) return ''; const u = URL.createObjectURL(d.blob); sheetURLs.push(u); return `<button class="ph" data-act="spot-photo" data-id="${esc(d.id)}" data-spot="${esc(s.id)}"><img src="${u}" alt="Photo from ${esc(fmtDay(c.date))}"><small>${esc(fmtDay(c.date))}${c.mm ? `, ${c.mm} mm` : ''}</small></button>`; };
+    const pics = checks.filter((c) => c.docId && docById(c.docId));
+    sheet(`<h2>${esc(s.title)}</h2>
+      ${i.size ? `<p><b>${esc(i.size)}</b></p>` : ''}
+      ${pics.length > 1 ? `<h3>First and latest</h3><div class="photos two">${img(pics[0])}${img(pics[pics.length - 1])}</div>` : ''}
+      <label class="inline"><input type="checkbox" data-act="spot-vet" data-id="${esc(s.id)}" ${s.vetSeen ? 'checked' : ''}> A vet has looked at it${s.vetSeen ? ` (${esc(fmtDay(s.vetSeen))})` : ''}</label>
+      <label class="inline"><input type="checkbox" data-act="spot-gone" data-id="${esc(s.id)}" ${s.gone ? 'checked' : ''}> It's gone</label>
+      <details class="why"><summary>When to phone the vet</summary><p>Any new lump. One you already know about, sooner if it is:</p><ul>${L.SPOT_SOONER.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        <p>Nobody can tell a harmless lump from a serious one by looking, and some serious ones shrink and grow back, so getting smaller isn't an all-clear.</p>
+        <p class="tiny">Sources: PDSA, University of Illinois. Checked Dec 2026.</p></details>
+      <h3>Add a check</h3><p class="tiny">About once a month, or as often as your vet says.</p>${checkFields()}
+      <button class="btn" data-act="spot-save" data-id="${esc(s.id)}">Save check</button>
+      <h3>History</h3>${checks.slice().reverse().map((c) => `<div class="spot-check"><div><b>${esc(fmtDay(c.date))}</b>${c.mm ? ` · ${c.mm} mm` : ''}${c.note ? `<br>${esc(c.note)}` : ''}${c.docId && !docById(c.docId) ? '<br><small class="muted">Photo missing</small>' : ''}</div>${img(c)}
+        ${checks.length > 1 ? `<button class="x" data-act="spot-check-del" data-id="${esc(c.id)}" data-spot="${esc(s.id)}" aria-label="Delete this check">×</button>` : ''}</div>`).join('')}
+      <button class="link danger" data-act="spot-del" data-id="${esc(s.id)}">Delete all of this</button>`);
+  }
+  function spotPhoto(docId, spotId) {
+    const d = docById(docId); if (!d) return;
+    if (fullURL) URL.revokeObjectURL(fullURL);
+    fullURL = URL.createObjectURL(d.blob);
+    sheet(`<h2>${esc(d.title)}</h2><img class="photo-full" src="${fullURL}" alt=""><p class="muted">${esc(fmtDay(d.date))}</p>
+      <button class="btn" data-act="doc-share" data-id="${esc(d.id)}">Share or save a copy</button>
+      <button class="btn ghost" data-act="spot-open" data-id="${esc(spotId)}">Back</button>`);
+  }
+  async function saveSpotCheck(id) {
+    const old = S.spots.find((x) => x.id === id);
+    const title = old ? old.title : $('#sp-title').value.trim();
+    const date = $('#sp-date').value, mmText = $('#sp-mm').value, mm = mmText ? Number(mmText) : null, note = $('#sp-note').value.trim(), file = $('#sp-photo').files[0];
+    if (!title) return toast('Say what it is and where');
+    if (!date || date > today()) return toast('Pick a date up to today');
+    if (mm !== null && !(mm > 0 && mm < 1000)) return toast('Enter the size in mm');
+    if (old && mm === null && !note && !file) return toast('Add a size, a note or a photo');
+    let docId = null;
+    if (file) {
+      await docsLoaded;
+      if (docsState !== 'ready') return toast('Photo storage is not available in this browser');
+      try { docId = (await addDocFile(file, null, { title, date })).id; } catch (e) { return toast(`Photo not added: ${e && e.name === 'QuotaExceededError' ? 'storage is full' : e.message}`); }
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    }
+    const c = { id: newId(), date, mm, note, docId };
+    if (old) { old.checks.push(c); old.gone = false; } else S.spots.push({ id: newId(), title, gone: false, vetSeen: null, checks: [c] });
+    save('spots'); render();
+    if (old) spotSheet(id); else closeSheet();
+    toast(old ? 'Check saved' : 'Saved. Show your vet any new lump');
+  }
+  async function dropPhotos(ids) {
+    for (const id of ids.filter(Boolean)) { await DocDB.del(id); docs = docs.filter((d) => d.id !== id); }
+  }
+
+  // ---------- vet visit sheet ----------
+  const vetText = () => L.vetSheet({ profile: S.profile, done: S.done, log: S.log, health: S.health, spots: S.spots, asks: S.asks }, today());
+  function vetCard() {
+    const ideas = L.VET_ASKS.filter((t) => !S.asks.some((q) => q.text === t));
+    return `<section class="card"><h2>Vet visit</h2>
+      <p class="muted">Save questions as you think of them. The sheet adds symptoms, lumps, medicines, weights and vaccinations for you.</p>
+      ${S.asks.map((q) => `<div class="ask"><span>${esc(q.text)}</span><button class="x" data-act="ask-del" data-id="${esc(q.id)}" aria-label="Remove question">×</button></div>`).join('')}
+      <div class="form-row"><input id="ask-text" maxlength="200" placeholder="Add a question" aria-label="Add a question"><button class="btn sm" data-act="ask-add">Add</button></div>
+      ${ideas.length ? `<details class="why ideas"><summary>Question ideas</summary><div class="tags">${ideas.map((t) => `<button class="tag" data-act="ask-idea" data-text="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div></details>` : ''}
+      <button class="btn" data-act="vet-sheet">Open vet sheet</button></section>`;
+  }
+  function vetSheetView() {
+    sheet(`<h2>For the vet</h2><pre class="sitter">${esc(vetText())}</pre>
+      <div class="form-row"><button class="btn" data-act="vet-share">Share</button><button class="btn ghost" data-act="vet-copy">Copy</button></div>
+      <p class="tiny">Lump photos aren't in the text. Show them from Skin and lumps, or share them one at a time.</p>
+      <button class="btn ghost" data-act="vet-log">Log this visit</button>`);
   }
 
   function docsCard() {
@@ -571,7 +671,7 @@
       ${i.status !== 'done' ? `<button class="btn sm" data-act="${i.id === 'weigh' ? 'weigh' : 'done'}" data-id="${i.id}">${i.id === 'weigh' ? 'Weigh' : 'Done'}</button>` : ''}</div>`;
   }
 
-  const viewCare = () => scheduleCard() + healthCard() + docsCard();
+  const viewCare = () => scheduleCard() + vetCard() + healthCard() + spotsCard() + docsCard();
   function scheduleCard() {
     if (!hasSchedule()) {
       return `<section class="card"><h2>Care schedule</h2><p>Add the puppy's birthday and homecoming date in Settings (both are needed: every date counts from them). Vaccinations, worming, flea and tick, council registration and weigh-ins are then worked out from them.</p><button class="btn" data-act="tab" data-tab="more">Open Settings</button></section>`;
@@ -664,7 +764,7 @@
     </section>`;
     const sitterCard = `<section class="card"><h2>Sitter sheet</h2><pre class="sitter">${esc(sitter)}</pre>
       <div class="form-row"><button class="btn" data-act="share">Share</button><button class="btn ghost" data-act="copy">Copy</button></div></section>`;
-    const backup = `<section class="card"><h2>Backup</h2><p class="muted">Everything is stored only on this phone. Save a backup file now and then. It includes your documents, but not the photo diary, and it isn't password protected, so keep it somewhere private.</p>
+    const backup = `<section class="card"><h2>Backup</h2><p class="muted">Everything is stored only on this phone. Save a backup file now and then. It includes your documents and lump photos, but not the photo diary, and it isn't password protected, so keep it somewhere private.</p>
       <div class="form-row"><button class="btn" data-act="export">Save backup</button><label class="btn ghost">Restore<input type="file" accept="application/json" id="import" hidden></label></div></section>`;
     const about = `<section class="card"><h2>Sources</h2><ul class="tiny src">
       <li>Council registration: City of Gold Coast, register your dog (12 weeks + 14 days; renew by 31 Aug)</li>
@@ -674,6 +774,7 @@
       <li>Staffy DNA tests: The Kennel Club (HC-HSF4), breed clubs (L-2-HGA)</li>
       <li>Fireworks: Qld open data, Upcoming fireworks displays (RSHQ)</li>
       <li>Weather: Open-Meteo. Heat model from Paw Window (BOM apparent temperature + surface heating)</li>
+      <li>Lump advice: PDSA, University of Illinois College of Veterinary Medicine</li>
       <li>First-aid guide: each card names its sources (RSPCA, AWLQ, Greencross, Vet Voice and others)</li>
       <li>Training: reward-based methods as recommended by RSPCA Australia</li></ul></section>`;
     return em + (dogHome() ? '' : ready) + profile + sitterCard + (dogHome() ? ready : '') + backup + about;
@@ -783,6 +884,30 @@
       if (S.profile.photoId === id) { delete S.profile.photoId; save('profile'); }
       closeSheet(); toast('Photo deleted'); render();
     } else if (a === 'sos') emergencySheet(b.dataset.id);
+    else if (a === 'ask-add' || a === 'ask-idea') {
+      const text = a === 'ask-idea' ? b.dataset.text : $('#ask-text').value.trim();
+      if (!text) return toast('Type a question first');
+      S.asks.push({ id: newId(), text }); save('asks'); render(); toast('Question added');
+    } else if (a === 'ask-del') { S.asks = S.asks.filter((q) => q.id !== b.dataset.id); save('asks'); render(); }
+    else if (a === 'vet-sheet') vetSheetView();
+    else if (a === 'vet-share' && navigator.share) { try { await navigator.share({ title: `${dogName()}: vet visit`, text: vetText() }); } catch (e) { /* cancelled */ } }
+    else if (a === 'vet-share' || a === 'vet-copy') { try { await navigator.clipboard.writeText(vetText()); toast('Copied'); } catch (e) { toast('Copy failed'); } }
+    else if (a === 'vet-log') healthSheet(null, { type: 'vet', date: today(), title: 'Vet visit', note: S.asks.map((q) => q.text).join('\n') });
+    else if (a === 'spot-new') spotSheet();
+    else if (a === 'spot-open') spotSheet(b.dataset.id);
+    else if (a === 'spot-photo') spotPhoto(b.dataset.id, b.dataset.spot);
+    else if (a === 'spot-save') { b.disabled = true; try { await saveSpotCheck(b.dataset.id); } finally { b.disabled = false; } } // one save per tap while a photo is shrinking
+    else if (a === 'spot-check-del') {
+      const s = S.spots.find((x) => x.id === b.dataset.spot), c = s && s.checks.find((x) => x.id === b.dataset.id);
+      if (!c || s.checks.length < 2 || !confirm(`Delete this check${c.docId ? ' and its photo' : ''}?`)) return;
+      try { await dropPhotos([c.docId]); } catch (e) { return toast('Could not delete'); }
+      s.checks = s.checks.filter((x) => x !== c); save('spots'); render(); spotSheet(s.id);
+    } else if (a === 'spot-del') {
+      const s = S.spots.find((x) => x.id === b.dataset.id);
+      if (!s || !confirm(`Delete "${s.title}" with all its checks and photos? This app may hold the only copy.`)) return;
+      try { await dropPhotos(s.checks.map((c) => c.docId)); } catch (e) { return toast('Could not delete'); }
+      S.spots = S.spots.filter((x) => x !== s); save('spots'); closeSheet(); toast('Deleted'); render();
+    }
     else if (a === 'health-new') healthSheet();
     else if (a === 'health-open') healthSheet(b.dataset.id);
     else if (a === 'health-all') { showAllHealth = !showAllHealth; render(); }
@@ -870,6 +995,11 @@
     } else if (t.id === 'doc-input') {
       const files = [...t.files], hid = t.dataset.health || null; t.value = '';
       if (files.length) { toast('Adding…'); addDocs(files, hid); }
+    } else if (t.id === 'sp-photo') $('#sp-photo-label').textContent = t.files.length ? 'Photo chosen ✓' : 'Add a photo';
+    else if (t.dataset.act === 'spot-vet' || t.dataset.act === 'spot-gone') {
+      const s = S.spots.find((x) => x.id === t.dataset.id); if (!s) return;
+      if (t.dataset.act === 'spot-vet') s.vetSeen = t.checked ? today() : null; else s.gone = t.checked;
+      save('spots'); render(); toast('Saved');
     } else if (t.id === 'h-type') {
       const med = t.value === 'med';
       $('#h-until-row').hidden = !med; $('#h-date-label').textContent = med ? 'First day' : 'Date';
@@ -885,12 +1015,14 @@
         if (Array.isArray(d.log) && d.log.some((e) => !e || typeof e.t !== 'string' || typeof e.type !== 'string')) throw new Error('damaged: log entries');
         if (isObj(d.done) && Object.values(d.done).some((v) => !Array.isArray(v) || v.some((x) => !/^\d{4}-\d{2}-\d{2}$/.test(x)))) throw new Error('damaged: care dates');
         if (d.health && !d.health.every(L.validHealth)) throw new Error('damaged: health log');
+        if (d.spots && !d.spots.every(L.validSpot)) throw new Error('damaged: skin and lumps');
+        if (d.asks && !d.asks.every(L.validAsk)) throw new Error('damaged: vet questions');
         // Backups made before documents existed have no `docs`; those leave this phone's documents alone.
         if ('docs' in d && !(Array.isArray(d.docs) && d.docs.every(L.validDoc))) throw new Error('damaged: documents');
         await docsLoaded;
         if (d.docs && docsState !== 'ready') throw new Error('document storage is not available');
         const n = d.docs ? d.docs.length : 0;
-        if (!confirm(`Replace everything in the app with this backup? ${d.docs ? `The ${docs.length} document${docs.length === 1 ? '' : 's'} here will be swapped for the ${n} in the backup.` : 'It has no documents in it, so the ones on this phone stay.'}`)) return;
+        if (!confirm(`Replace everything in the app with this backup? ${d.docs ? `The ${docs.length} document${docs.length === 1 ? '' : 's'} and lump photos here will be swapped for the ${n} in the backup.` : 'It has no documents in it, so the ones on this phone stay.'}`)) return;
         // Documents first: if they don't fit, nothing has been changed yet.
         if (d.docs) {
           const list = d.docs.map(({ id, kind, title, date, note, healthId, added, type, data }) => ({ id, kind, title, date, note, healthId: healthId || null, added, type, blob: fromBase64(data, type) }));
