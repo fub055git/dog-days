@@ -542,9 +542,12 @@
     if (!e) return sheet(`<h2>Emergency</h2>${emergencyCalls()}${poisonsCall()}<h3>What's happened?</h3>${emergencyList()}`);
     const ul = (tag, list) => `<${tag}>${list.map((t) => `<li>${esc(t)}</li>`).join('')}</${tag}>`;
     sheet(`<h2>${e.icon} ${esc(e.title)}</h2>${emergencyCalls()}${e.id === 'poison' ? poisonsCall() : ''}
+      ${e.check ? `<h3>First</h3>${ul('ul', e.check)}` : ''}
       <h3>Do this</h3>${ul('ol', e.steps)}
       <ul class="dont">${e.dont.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
-      <h3>Signs</h3>${ul('ul', e.signs)}
+      ${e.signs ? `<h3>Signs</h3>${ul('ul', e.signs)}` : ''}
+      ${e.after ? `<h3>Afterwards</h3>${ul('ul', e.after)}` : ''}
+      ${e.call ? callLink(e.call.icon, e.call.label, '', e.call.phone) : ''}
       ${e.list ? `<p>${esc(e.list)}</p>` : ''}
       <p class="tiny">First aid while you get to a vet, not instead of one. Sources: ${esc(e.src)}. Checked Dec 2026.</p>
       <button class="link" data-act="sos">All emergencies</button>`);
@@ -793,7 +796,7 @@
       <li>Fireworks: Qld open data, Upcoming fireworks displays (RSHQ)</li>
       <li>Local rules: City of Gold Coast, Queensland Government, RSPCA Queensland (linked in the card)</li>
       <li>Lump advice: PDSA, University of Illinois College of Veterinary Medicine</li>
-      <li>First-aid guide: each card names its sources (RSPCA, AWLQ, Greencross, Vet Voice and others)</li>
+      <li>First-aid guide: each card names its sources (RSPCA, RECOVER, AWLQ, Greencross, Vet Voice and others)</li>
       <li>Training: reward-based methods as recommended by RSPCA Australia</li></ul></section>`;
     return em + (dogHome() ? '' : ready) + profile + sitterCard + (dogHome() ? ready : '') + backup + about;
   }

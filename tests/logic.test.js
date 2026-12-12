@@ -358,11 +358,11 @@ test('fileName is safe for a phone file system', () => {
 
 // ---------- emergency guide and tick check ----------
 test('every emergency card is complete and sends you to the vet', () => {
-  assert.deepEqual(L.EMERGENCY.map((e) => e.id), ['tick', 'snake', 'heat', 'toad', 'poison']);
+  assert.deepEqual(L.EMERGENCY.map((e) => e.id), ['cpr', 'tick', 'snake', 'heat', 'toad', 'poison', 'fight']);
   for (const e of L.EMERGENCY) {
     assert.ok(e.title && e.icon && e.src, e.id);
-    assert.ok(e.signs.length >= 3 && e.steps.length >= 3 && e.dont.length >= 1, e.id);
-    assert.ok(e.steps.some((t) => /vet/i.test(t)), `${e.id}: no vet step`);
+    assert.ok((e.signs || e.check).length >= 2 && e.steps.length >= 3 && e.dont.length >= 1, e.id);
+    assert.ok([...e.steps, ...(e.after || [])].some((t) => /\bvet\b/i.test(t)), `${e.id}: no vet step`);
     for (const t of e.dont) assert.match(t, /^Don't /, `${e.id}: ${t}`);
   }
 });
@@ -375,6 +375,9 @@ test('emergency cards keep the safety-critical lines', () => {
   has('tick', 'steps', /no food, water/);
   has('toad', 'dont', /hose/); assert.match(card('toad').steps[0], /seizure or unconscious.*straight to an emergency vet/i);
   has('poison', 'steps', /even if they look well/);
+  has('cpr', 'check', /breathing, don't do CPR/); has('cpr', 'steps', /third to a half/); has('cpr', 'steps', /2 pushes a second/); has('cpr', 'steps', /After 30 pushes.*2 breaths/);
+  has('fight', 'check', /hands, face and body out/); has('fight', 'steps', /only if neither dog is holding on/); has('fight', 'steps', /won't let go, don't pull/); has('fight', 'dont', /collars/);
+  assert.match(card('fight').list, /badly injure the dog.*from a trainer first/); assert.ok(!card('fight').steps.some((t) => /chok/i.test(t)));
 });
 
 test('tickCheck counts calendar days since the last check', () => {

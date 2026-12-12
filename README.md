@@ -4,7 +4,7 @@ A personal puppy app (PWA) for an English Staffy on the Gold Coast. It's built l
 
 ## What it does
 - **Today:** quick log (fed x/meals for age, walk, wee, poo, accident, weight), a "next toilet break" estimate, care items coming up, the daily tick check, training for today and nearby fireworks.
-- **SOS button** (top right, every tab): vet numbers, the poisons helpline and first-aid cards for paralysis tick, snake bite, heatstroke, cane toad and poisoning. It's all in `logic.js`, so it works offline. Each card names its sources.
+- **SOS button** (top right, every tab): vet numbers, the poisons helpline and first-aid cards for CPR, paralysis tick, snake bite, heatstroke, cane toad, poisoning and breaking up a dog fight. It's all in `logic.js`, so it works offline. Each card names its sources.
 - **Daily tick check** (Today tab): one tap for "All clear", where to feel, and "Found a tick" opens the tick card. Checks show in the Log history.
 - **Getting ready mode:** runs until the homecoming date. A checklist covers rescue vs breeder, the Qld supply number check, Staffy DNA tests (L-2-HGA, HC), insurance, supplies and cane toads.
 - **Train:** five step-by-step plans (puppy basics, loose lead, recall, calm at home, calm on walks), a 2-minute timer, and Good/OK/Hard ratings. It suggests the next step after three good sessions and a step back after two hard ones. There's also a socialisation checklist with counts.
@@ -34,7 +34,7 @@ A personal puppy app (PWA) for an English Staffy on the Gold Coast. It's built l
 - City of Gold Coast: microchip before 12 weeks; register within 14 days of 12 weeks old or of moving to the city; renew by 31 Aug. 2026–27 fees (council PDF, read 12 Dec 2026): free under 1 year, then $74 desexed or $148 entire for a full year. Recheck each September.
 - Vaccinations: RSPCA Australia / WSAVA. Worming: University of Sydney vet hospital calendar + Royal Canin. The vet's plan wins.
 - Animal Poisons Helpline 1300 869 738. Its website says 24/7, consultations from $79 (read 12 Dec 2026).
-- First aid (read 12 Dec 2026): sources are named on each card in `EMERGENCY`. Where they differ, the card keeps to what they share: RSPCA Queensland allows a gentle mouth flush for toads but Greencross says no hose or tap, so the card only says to wipe. "Don't make them vomit yourself" is our own caution, not a quoted source. Have a vet look over the cards.
+- First aid (read 12 Dec 2026): sources are named on each card in `EMERGENCY`. Where they differ, the card keeps to what they share: RSPCA Queensland allows a gentle mouth flush for toads but Greencross says no hose or tap, so the card only says to wipe. "Don't make them vomit yourself" is our own caution, not a quoted source. CPR (read 12 Dec 2026) follows the 2024 RECOVER guidelines; older pages differ on depth and on putting bulldogs on their backs. PDSA checks for a heartbeat first, but RECOVER says not to delay for a dog that isn't responding or breathing, so the card doesn't ask for one. For a dog that won't let go, only Preventive Vet (a trainer) gives advice; choking a dog off is disputed, so the card mentions it as something to learn from a trainer, not as a step. Have a vet look over the cards.
 - Queensland Dog Breeder Register: qdbr.daf.qld.gov.au (supply number check).
 - Fireworks API: `data.qld.gov.au` datastore, resource `346d58fc-b7c1-4c38-bf4d-c9d5fb43ce7b` (CORS open). Suburb lookup: `geocoding-api.open-meteo.com` (CORS open, no key).
 

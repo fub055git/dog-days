@@ -605,7 +605,22 @@
   // Every line comes from the pages named in `src`, read in full on 12 Dec 2026, except the poison
   // card's "don't make them vomit yourself", which is our caution (Vet Voice describes it as the vet's step).
   // Where sources differ, only what they share is used. The screen always shows the vet's number first.
+  // CPR follows the 2024 RECOVER veterinary guidelines (read in full); checks and airway steps are from PDSA.
+  // Optional parts: `check` (shown before the steps), `signs`, `after`, `call` (an extra number).
   const EMERGENCY = [
+    { id: 'cpr', icon: '❤️', title: 'Not breathing (CPR)',
+      check: ['Shout and rub their side. No response?', 'Watch the chest. Is it moving?', 'If they are breathing, don\'t do CPR. Go to the vet now.'],
+      steps: [
+        'Not responding and not breathing: start now. Get someone to phone the vet and bring the car.',
+        'Open the mouth, pull the tongue forward and take out anything you can see.',
+        'Lay them on their side on something firm and flat.',
+        'Grown Staffy: lock your elbows, one hand on top of the other, on the widest part of the chest. Small puppy: wrap one hand around the chest behind the front legs, thumb on one side and fingers on the other.',
+        'Push down a third to a half of the chest\'s width, about 2 pushes a second (the beat of Stayin\' Alive). Let the chest spring right back each time.',
+        'After 30 pushes, hold the mouth shut, seal your lips around the nostrils and give 2 breaths, just enough to see the chest rise. If that isn\'t safe, keep pushing without breaths.',
+        'Repeat 30 pushes and 2 breaths for 2 minutes. Then check for breathing, taking less than 10 seconds, and swap with someone if you can.',
+        'Keep going until they breathe or a vet takes over. In the car, only if someone else is driving.'],
+      dont: ['Don\'t do CPR on a dog that is breathing. It can badly hurt them.', 'Don\'t stop pushing for longer than you have to.'],
+      src: 'RECOVER 2024 veterinary CPR guidelines, PDSA, American Heart Association' },
     { id: 'tick', icon: '🕷️', title: 'Paralysis tick',
       signs: ['Wobbly or weak back legs', 'Changed bark', 'Retching, coughing or vomiting', 'Drooling', 'Fast or difficult breathing'],
       steps: ['Remove the tick straight away with a tick remover or tweezers, by its head.', 'Phone the vet and go as soon as you can.', 'Give no food, water or anything else by mouth: they may not be able to swallow safely.', 'On the way, or while you wait, feel for more ticks.'],
@@ -632,6 +647,19 @@
       dont: ['Don\'t wait for signs.', 'Don\'t make them vomit yourself. That\'s the vet\'s call.'],
       list: 'Common culprits: grapes and raisins, macadamias, xylitol (sugar-free gum and lollies), chocolate, onion and garlic, alcohol, people\'s medicines, snail and rat bait, lilies and azaleas.',
       src: 'Vet Voice (Australian Veterinary Association), Animal Poisons Helpline, RSPCA Australia, RSPCA Queensland, RSPCA NSW, Dogs Australia' },
+    { id: 'fight', icon: '⚡', title: 'Dog fight',
+      check: ['Your safety first: keep your hands, face and body out of it.', 'Move children well out of the way.'],
+      steps: [
+        'Make a sudden loud noise: bang metal together, sound a horn, or shout in a deep voice.',
+        'Hose them, or tip a bucket of water over their heads.',
+        'Push something big between them: a board, baby gate, chair or bin lid.',
+        'Last resort, with two people, and only if neither dog is holding on: each take one dog from behind, lift the back legs like a wheelbarrow, and walk backwards, turning away. Keep moving until they are shut apart, or they can turn and bite you.',
+        'If one dog has bitten and won\'t let go, don\'t pull them apart: it tears the wound. Citronella spray at the biting dog\'s nose can make it let go.'],
+      dont: ['Don\'t grab collars.', 'Don\'t put your hands near their mouths.', 'Don\'t pull tails.', 'Don\'t hit or kick them. They can turn on you.', 'Don\'t scream in a high voice.'],
+      list: 'Some trainers choke a latched-on dog off with a lead. It can badly injure the dog and get you bitten, so learn it, or a break stick, from a trainer first.',
+      after: ['Shut them apart, out of sight of each other.', 'Check your dog all over. Any bite needs a vet, even a tiny hole.', 'If a person was bitten, see a doctor. If it is life-threatening, phone 000.', 'Report an attack to the council.'],
+      call: { icon: '🏛️', label: 'Gold Coast dog attacks:', phone: '07 5667 5990' },
+      src: 'American Kennel Club, Preventive Vet, Vet Help Direct, Vetstreet, City of Gold Coast, Queensland Government' },
   ];
 
   // ---------- daily tick check ----------
