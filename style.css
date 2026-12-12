@@ -226,3 +226,15 @@ details.rules summary { padding: 12px 0; font-size: 19px; font-weight: 600; colo
 .cost-cat { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 6px 0; font-size: 18px; }
 .cost-cat b, .amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cost-cat i { grid-column: 1 / 3; height: 6px; border-radius: 99px; background: var(--accent); }
+
+/* Today: jobs and the timeline */
+.job { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.card h2 + .job { border-top: 0; }
+.job > div { min-width: 0; overflow-wrap: anywhere; }
+.job small:not(.warn), .tl small { color: var(--muted); }
+.job .btn { flex: none; }
+.tl { list-style: none; margin: 8px 0 0 6px; padding: 0 0 0 20px; border-left: 2px solid var(--line); }
+.tl li { position: relative; padding-bottom: 14px; overflow-wrap: anywhere; }
+.tl li::before { content: ""; position: absolute; left: -27px; top: 8px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--accent); background: var(--card); }
+.tl .past::before { background: var(--accent); }
+.tl .now::before { left: -30px; top: 5px; width: 18px; height: 18px; background: var(--accent); border: 4px solid var(--soft); }

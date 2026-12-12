@@ -208,7 +208,10 @@
       if (b.id === 'basics' && ageW != null && ageW < 26) return 1;
       return lastDate(a.id) < lastDate(b.id) ? -1 : lastDate(a.id) > lastDate(b.id) ? 1 : 0;
     });
-    return plans.slice(0, n).map((p) => {
+    // n a day in total: a finished one isn't replaced by the next plan in line.
+    const finished = plans.filter((p) => doneToday(p.id));
+    const left = plans.filter((p) => !doneToday(p.id)).slice(0, Math.max(0, n - finished.length));
+    return [...left, ...finished].map((p) => {
       const step = Math.min(progress[p.id] || 0, p.steps.length - 1);
       return { plan: p.id, title: p.title, step, stepTitle: p.steps[step].t, done: doneToday(p.id) };
     });
@@ -607,7 +610,7 @@
   // Where sources differ, only what they share is used. The screen always shows the vet's number first.
   // CPR follows the 2024 RECOVER veterinary guidelines (read in full); checks and airway steps are from PDSA.
   // Optional parts: `check` (shown before the steps), `signs`, `after`, `call` (an extra number).
-  // Treat recipes, reworded from the linked pages (read 12 Dec 2026). Treats only: home-cooked dinners are easy to get wrong.
+  // Treat recipes, reworded from the linked pages (read 12 Dec 2026).
   const RECIPES = [
     { id: 'pumpkin', icon: '🎃', title: 'Pumpkin cookies', meta: '150°C, 12 minutes, makes 20',
       items: ['145 g plain pumpkin purée', '55 g grated carrot', '60 g applesauce (no xylitol)', '160 g rice flour', '25 g oats', '20 g plain flour, for rolling'],
@@ -631,6 +634,32 @@
       link: ['RSPCA Queensland', 'https://www.rspcaqld.org.au/blog/trending-now/pupcake-recipe'] },
   ];
   const DINNER_EXTRAS = ['Boiled chicken or lamb, with no bones or onion', 'Cooked pumpkin or carrot', 'Plain rice or pasta', 'Tinned sardines, tuna or salmon in spring water, with no bones'];
+  // Adult dinners: VNG's guide (board-certified veterinary nutritionists, Sydney). Complete only with every ingredient, so each
+  // recipe carries the oils and supplement. Amounts are the guide's own; don't adjust them here.
+  const dinner = (id, icon, title, items, cook) => ({ id, icon, title, meta: 'Makes about 1 kg',
+    items: [...items, '3 mL fish oil (three 1000 mg capsules)', '3 teaspoons hemp seed oil', '15 g CompleteMe Canine powder (3¾ level teaspoons)'],
+    steps: ['Gently cook the meat in a splash of water (20 to 50 mL).', cook, 'Mix it all together with the pan juices and both oils.', 'Let it cool, then stir in the CompleteMe.', 'Divide into portions. Put 3 days\' worth in the fridge and freeze the rest.'],
+    link: ['VNG adult dog feeding guide', 'https://www.vngpets.com/pages/feeding-guide-for-healthy-dogs-and-puppies'] });
+  const DINNERS = [
+    dinner('dchicken', '🍗', 'Chicken and sweet potato', ['500 g skinless, boneless chicken breast', '300 g sweet potato', '80 g zucchini', '50 g kale', '50 g blueberries', '¼ teaspoon ground turmeric'], 'Steam or microwave the chopped vegetables until very soft.'),
+    dinner('dbeef', '🥩', 'Beef and pumpkin', ['500 g beef mince (5% fat)', '200 g pumpkin', '100 g broccoli', '100 g apple, no core or seeds', '80 g spinach or chard', '2 to 3 tinned sardines in spring water'], 'Steam or microwave the chopped vegetables until very soft. Dice the apple.'),
+    dinner('droo', '🦘', 'Kangaroo and quinoa', ['500 g kangaroo mince', '300 g cooked quinoa', '100 g pumpkin', '50 g cauliflower', '30 g kale', '2 tablespoons plain yoghurt (no xylitol)'], 'Cook the quinoa as the packet says. Steam or microwave the chopped vegetables until very soft.'),
+  ];
+  const DINNER_PORTIONS = ['5 to 10 kg dog: 250 to 650 g a day', '10 to 25 kg dog: 600 to 1200 g a day', '25 to 45 kg dog: 1100 to 2000 g a day'];
+  const DINNER_NOTES = [
+    'Split the day\'s amount over their usual meals. Weigh them weekly at first, and give 10 to 15% less if they gain or more if they lose.',
+    'You can do part of the day\'s food as this and the rest as a complete dog food.',
+    'Keeps 3 days in the fridge or 3 months in the freezer. Throw out leftovers after 30 minutes in the bowl.',
+    'Talk to your vet before switching.',
+  ];
+  const DINNER_DONTS = [
+    'Don\'t leave out the CompleteMe or the oils. Without them the meal is missing nutrients.',
+    'Don\'t swap ingredients or guess amounts. Weigh them in grams.',
+    'Don\'t add CompleteMe to bought dog food, or use it with other vitamins. Too much is harmful.',
+    'Don\'t feed these to puppies, pregnant or nursing dogs, or dogs with a health condition.',
+  ];
+  // Warn unless the birthday shows they are 12 months or older.
+  const tooYoungForDinners = (birthday, today) => !birthday || today < addMonths(birthday, 12);
   const TREAT_DONTS = [
     'Don\'t use peanut butter or applesauce with xylitol (also called birch sugar). Check the label.',
     'Don\'t use onion, garlic, grapes, raisins or sultanas, chocolate, macadamias, avocado or mushrooms.',
@@ -706,6 +735,47 @@
     return last ? { days: diffDays(last.slice(0, 10), today), last } : { days: null, last: null };
   }
 
+  // ---------- Today page ----------
+  // What's left to do today, most pressing first: care that is due or overdue, the tick check, then training.
+  function dayJobs(care, tick, training, today) {
+    return [
+      ...care.filter((i) => i.status !== 'done' && i.due <= today).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0)).map((item) => ({ kind: 'care', item })),
+      ...(tick.days === 0 ? [] : [{ kind: 'tick' }]),
+      ...training.filter((t) => !t.done).map((item) => ({ kind: 'train', item })),
+    ];
+  }
+  // { past, now, next }, each oldest first: [{ date, text, time? }]. Meals, walks and other daily jobs only count for today,
+  // or they would push the things worth remembering off the list.
+  function timeline({ profile, log, sessions, health, done, care, insurance, fireworks = [] }, today, nPast = 3, nNext = 5) {
+    const p = profile || {}, who = p.name || 'Your dog', all = [];
+    const add = (date, text, time) => all.push({ date, text, ...(time ? { time } : {}) });
+    for (const e of log) {
+      const d = e.t.slice(0, 10);
+      if (e.type === 'weight') add(d, `Weighed ${e.kg} kg`);
+      else if (e.type === 'note' && e.note) add(d, e.note);
+    }
+    for (const e of healthTimeline(health, done)) add(e.date, e.title);
+    if (p.homeDate) add(p.homeDate, p.homeDate > today ? `${who} comes home` : `${who} came home`);
+    if (p.birthday) {
+      let n = 1;
+      while (addMonths(p.birthday, 12 * n) < today) n++;
+      add(addMonths(p.birthday, 12 * n), `${who} turns ${n}`);
+    }
+    for (const i of care) if (i.status !== 'done' && i.due > today) add(i.due, i.title);
+    for (const w of insuranceWaits(insurance, today)) if (!w.active) add(w.from, `${w.title} should start`);
+    for (const f of fireworks.slice(0, 2)) add(f.date, `Fireworks in ${f.suburb}`, f.time);
+    all.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const todays = log.filter((e) => e.t.slice(0, 10) === today);
+    const times = (label, n) => (n ? [{ date: today, text: n > 1 ? `${label} ×${n}` : label }] : []);
+    const count = (type) => todays.filter((e) => e.type === type).length;
+    return {
+      past: all.filter((e) => e.date < today).slice(-nPast),
+      now: [...times('Fed', count('feed')), ...times('Walk', count('walk')), ...times('Tick check', Math.min(1, count('tick'))),
+        ...times('Training', sessions.filter((s) => s.date === today).length), ...all.filter((e) => e.date === today)],
+      next: all.filter((e) => e.date > today).slice(0, nNext),
+    };
+  }
+
   // ---------- documents ----------
   const DOC_KINDS = ['Vaccination certificate', 'Microchip', 'Council registration', 'Insurance', 'Vet record', 'Test result', 'Breeder or rescue papers', 'Receipt', 'Other'];
   const DOC_MAX = 15 * 1024 * 1024;
@@ -733,8 +803,8 @@
     COSTS, parseMoney, fmtMoney, validCost, costTotals,
     validInsurance, nextRenewal, insuranceWaits, insuranceEvents, RULES,
     SPOT_PHOTO, SPOT_SOONER, validSpot, spotChecks, spotInfo, VET_ASKS, validAsk, vetSheet,
-    RECIPES, DINNER_EXTRAS, TREAT_DONTS, EMERGENCY, ER_VETS, TICK_SPOTS, tickCheck,
-    HEALTH_TYPES, CARE_TITLES, validHealth, healthTimeline, currentMeds,
+    RECIPES, DINNERS, DINNER_PORTIONS, DINNER_NOTES, DINNER_DONTS, tooYoungForDinners, DINNER_EXTRAS, TREAT_DONTS, EMERGENCY, ER_VETS, TICK_SPOTS, tickCheck,
+    dayJobs, timeline, HEALTH_TYPES, CARE_TITLES, validHealth, healthTimeline, currentMeds,
     DOC_KINDS, DOC_MAX, docFileType, validDoc, fileName, fmtSize,
     fitSize, exifDate, nearestWeight, sortPhotos,
     addDays, diffDays, addMonths, ageWeeks, ageText, hasDog, careSchedule, status, mealsPerDay, toiletGapHours,

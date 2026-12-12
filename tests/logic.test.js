@@ -532,3 +532,66 @@ test('recipes are complete, and nothing toxic to dogs is in the ingredients', ()
   for (const i of L.DINNER_EXTRAS.filter((x) => /chicken|sardines/i.test(x))) assert.match(i, /no bones/);
   for (const t of L.TREAT_DONTS) assert.match(t, /^Don't /);
 });
+
+test('every adult dinner carries the oils and supplement, with nothing toxic in it', () => {
+  const bad = /onion|garlic|chive|leek|grape|raisin|sultana|currant|chocolate|macadamia|avocado|mushroom|nutmeg/i;
+  assert.equal(L.DINNERS.length, 3);
+  assert.equal(new Set([...L.RECIPES, ...L.DINNERS].map((r) => r.id)).size, L.RECIPES.length + L.DINNERS.length);
+  for (const d of L.DINNERS) {
+    const all = d.items.join('\n');
+    for (const need of [/^500 g /, /3 mL fish oil/, /3 teaspoons hemp seed oil/, /15 g CompleteMe Canine/]) assert.match(all, need, d.title);
+    assert.doesNotMatch(all, bad, d.title);
+    const cool = d.steps.findIndex((s) => /cool, then stir in the CompleteMe/.test(s));
+    assert.ok(cool > d.steps.findIndex((s) => /^Gently cook/.test(s)), d.title + ': supplement goes in after cooling');
+  }
+  assert.match(L.DINNER_DONTS.join(' '), /puppies, pregnant or nursing dogs/);
+});
+test('dinners warn until the birthday shows 12 months', () => {
+  assert.equal(L.tooYoungForDinners('', '2026-12-12'), true);
+  assert.equal(L.tooYoungForDinners(undefined, '2026-12-12'), true);
+  assert.equal(L.tooYoungForDinners('2025-12-13', '2026-12-12'), true);
+  assert.equal(L.tooYoungForDinners('2025-12-12', '2026-12-12'), false);
+  assert.equal(L.tooYoungForDinners('2020-01-01', '2026-12-12'), false);
+});
+
+// ---------- Today page ----------
+test('dayJobs: due and overdue care first, then ticks, then training; finished jobs drop off', () => {
+  const care = [{ id: 'b', due: '2026-12-12', status: 'due' }, { id: 'a', due: '2026-12-01', status: 'overdue' }, { id: 'c', due: '2026-12-13', status: 'due' }, { id: 'd', due: '2026-12-01', status: 'done' }];
+  const training = [{ plan: 'x', done: true }, { plan: 'y', done: false }];
+  const names = (jobs) => jobs.map((j) => j.item ? j.item.id || j.item.plan : j.kind);
+  assert.deepEqual(names(L.dayJobs(care, { days: null }, training, '2026-12-12')), ['a', 'b', 'tick', 'y']);
+  assert.deepEqual(names(L.dayJobs([], { days: 0 }, [{ plan: 'x', done: true }], '2026-12-12')), []);
+});
+test('timeline: splits past, today and next, and keeps daily jobs out of the past', () => {
+  const t = '2026-12-12', profile = { name: 'Rosie', birthday: '2026-09-19', homeDate: '2026-11-14' };
+  const log = [{ t: '2026-12-11T07:00', type: 'feed' }, { t: '2026-12-11T08:00', type: 'weight', kg: 5.2 }, { t: t + 'T07:00', type: 'feed' }, { t: t + 'T12:00', type: 'feed' }, { t: t + 'T13:00', type: 'wee' }, { t: t + 'T18:00', type: 'tick' }];
+  const done = { vax1: ['2026-11-15'] };
+  const r = L.timeline({ profile, log, sessions: [{ plan: 'basics', date: t }], health: [{ id: '1', type: 'vet', date: '2026-12-20', title: 'Vet booked', note: '' }], done,
+    care: L.careSchedule(profile, done, t), insurance: {}, fireworks: [{ date: '2026-12-13', time: '18:15', suburb: 'Carrara' }] }, t);
+  assert.deepEqual(r.past.map((e) => e.text), ['Rosie came home', 'Puppy vaccination 1 of 3', 'Weighed 5.2 kg']);
+  assert.deepEqual(r.now.map((e) => e.text), ['Fed ×2', 'Tick check', 'Training']);
+  assert.equal(r.next.length, 5);
+  assert.ok(r.next.some((e) => e.text === 'Fireworks in Carrara' && e.time === '18:15'));
+  assert.ok(r.next.every((e) => e.date > t));
+  assert.deepEqual(r.next.map((e) => e.date), r.next.map((e) => e.date).sort());
+});
+test('timeline: before homecoming, on a birthday, and with nothing saved', () => {
+  const base = { log: [], sessions: [], health: [], done: {}, care: [], insurance: {} };
+  assert.deepEqual(L.timeline({ ...base, profile: {} }, '2026-12-12'), { past: [], now: [], next: [] });
+  assert.deepEqual(L.timeline({ ...base, profile: { homeDate: '2027-01-10' } }, '2026-12-12').next, [{ date: '2027-01-10', text: 'Your dog comes home' }]);
+  const bday = L.timeline({ ...base, profile: { name: 'Rosie', birthday: '2024-12-12' } }, '2026-12-12');
+  assert.deepEqual(bday.now.map((e) => e.text), ['Rosie turns 2']);
+  assert.deepEqual(L.timeline({ ...base, profile: { name: 'Rosie', birthday: '2024-12-11' } }, '2026-12-12').next, [{ date: '2027-12-11', text: 'Rosie turns 3' }]);
+});
+
+test('training stops at three a day instead of bringing in another plan', () => {
+  const all = L.PLANS.map((p) => p.id), t = '2026-12-12', sessions = [];
+  assert.ok(all.length > 3);
+  for (let left = 3; left > 0; left--) {
+    const todo = L.todaysTraining(sessions, {}, all, 12, t).filter((x) => !x.done);
+    assert.equal(todo.length, left);
+    sessions.push({ plan: todo[0].plan, step: 0, date: t, rating: 'good' });
+  }
+  assert.deepEqual(L.todaysTraining(sessions, {}, all, 12, t).filter((x) => !x.done), []);
+  assert.equal(L.todaysTraining(sessions, {}, all, 12, '2026-12-13').filter((x) => !x.done).length, 3);
+});

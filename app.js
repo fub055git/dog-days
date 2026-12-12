@@ -434,23 +434,32 @@
       <p class="tiny">Read from the linked pages on 12 Dec 2026. Fines and rules change, so check the link before relying on one.</p></section>`;
   }
 
-  const treatDonts = () => `<ul class="dont">${L.TREAT_DONTS.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
+  const listHtml = (tag, list, cls) => `<${tag}${cls ? ` class="${cls}"` : ''}>${list.map((t) => `<li>${esc(t)}</li>`).join('')}</${tag}>`;
+  const recipeRow = (r) => `<button class="row-btn" data-act="recipe" data-id="${r.id}"><span>${r.icon} <b>${esc(r.title)}</b><br><small>${esc(r.meta)}</small></span></button>`;
+  function dinnerWarning() {
+    const { birthday, name } = S.profile;
+    if (!L.tooYoungForDinners(birthday, today())) return '';
+    return `<p class="warn"><b>${birthday ? `Not for ${esc(name || 'your dog')} yet. These are for dogs 12 months and older.` : 'Not for puppies. These are for dogs 12 months and older.'}</b></p>`;
+  }
   function recipesCard() {
-    return `<section class="card"><h2>Treat recipes</h2><p class="muted">Treats, not dinners. Keep them to 10% or less of the day's calories.</p>
-      ${L.RECIPES.map((r) => `<button class="row-btn" data-act="recipe" data-id="${r.id}"><span>${r.icon} <b>${esc(r.title)}</b><br><small>${esc(r.meta)}</small></span></button>`).join('')}
-      ${treatDonts()}
-      <details class="why rules"><summary>Simple extras with dinner</summary><ul>${L.DINNER_EXTRAS.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+    return `<section class="card"><h2>Recipes</h2>
+      <h3>Treats</h3><p class="muted">Keep treats to 10% or less of the day's calories.</p>
+      ${L.RECIPES.map(recipeRow).join('')}
+      <h3>Adult dinners</h3>${dinnerWarning()}<p class="muted">Full meals for healthy adult dogs. Each one needs a supplement powder called CompleteMe Canine.</p>
+      ${L.DINNERS.map(recipeRow).join('')}
+      <details class="why rules"><summary>Simple extras with dinner</summary>${listHtml('ul', L.DINNER_EXTRAS)}
         <p>Small amounts, now and then. <a href="https://kb.rspca.org.au/categories/companion-animals/dogs/caring-for-my-dog/what-should-i-feed-my-dog" target="_blank" rel="noopener">RSPCA feeding advice</a></p></details>
+      <h3>Never feed</h3>${listHtml('ul', L.TREAT_DONTS, 'dont')}
       <p class="tiny">Puppy or health problem? Ask your vet first. If they eat something on the ✕ list, tap SOS.</p></section>`;
   }
   function recipeSheet(id) {
-    const r = L.RECIPES.find((x) => x.id === id);
+    const d = L.DINNERS.find((x) => x.id === id), r = d || L.RECIPES.find((x) => x.id === id);
     if (!r) return;
-    const ul = (tag, list) => `<${tag}>${list.map((t) => `<li>${esc(t)}</li>`).join('')}</${tag}>`;
-    sheet(`<h2>${r.icon} ${esc(r.title)}</h2><p class="muted">${esc(r.meta)}</p>
-      <h3>You need</h3>${ul('ul', r.items)}<h3>Do this</h3>${ul('ol', r.steps)}${treatDonts()}
-      <h3>Good to know</h3>${ul('ul', [...r.notes, 'New food? Start with one small piece. For a puppy, ask your vet first.'])}
-      <p class="tiny">Recipe from <a href="${esc(r.link[1])}" target="_blank" rel="noopener">${esc(r.link[0])}</a>, read 12 Dec 2026.</p>`);
+    sheet(`<h2>${r.icon} ${esc(r.title)}</h2>${d ? dinnerWarning() : ''}<p class="muted">${esc(r.meta)}</p>
+      <h3>You need</h3>${listHtml('ul', r.items)}<h3>Do this</h3>${listHtml('ol', r.steps)}${listHtml('ul', d ? L.DINNER_DONTS : L.TREAT_DONTS, 'dont')}
+      ${d ? `<h3>How much</h3>${listHtml('ul', L.DINNER_PORTIONS)}` : ''}
+      <h3>Good to know</h3>${listHtml('ul', d ? L.DINNER_NOTES : [...r.notes, 'New food? Start with one small piece. For a puppy, ask your vet first.'])}
+      <p class="tiny">Recipe from <a href="${esc(r.link[1])}" target="_blank" rel="noopener">${esc(r.link[0])}</a>, read 12 Dec 2026.${d ? ' VNG also sells CompleteMe. They say the recipe meets the AAFCO standard for adult dogs.' : ''}</p>`);
   }
 
   function docsCard() {
@@ -473,7 +482,9 @@
     if (src && av.getAttribute('src') !== src) av.src = src;
   }
 
+  let renderedDay = null;
   function render() {
+    renderedDay = today();
     header();
     document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     const v = { today: viewToday, train: viewTrain, care: viewCare, log: viewLog, more: viewMore }[tab]();
@@ -483,28 +494,64 @@
 
   // ---------- Today ----------
   function viewToday() {
-    const out = [];
-    if (!dogHome()) out.push(readyCard());
-    else {
-      out.push(quickLogCard());
-      out.push(tickCard());
-      const due = schedule().filter((i) => ['overdue', 'due', 'soon'].includes(i.status)).slice(0, 4);
-      if (due.length) out.push(`<section class="card"><h2>Care coming up</h2>${due.map(careRow).join('')}<button class="link" data-act="tab" data-tab="care">Full schedule</button></section>`);
-      out.push(trainingCard());
-    }
-    out.push(`<section class="card" id="fw-card"><h2>Fireworks nearby</h2><div id="fw">Loading the Qld fireworks list…</div></section>`);
-    return out.join('');
+    const jobs = dogHome() ? L.dayJobs(schedule(), L.tickCheck(S.log, today()), L.todaysTraining(S.sessions, S.progress, S.enabled, ageW(), today()), today()) : [];
+    return (dogHome() ? nextUpCard(jobs[0]) + quickLogCard() + leftTodayCard(jobs.slice(1)) : readyCard())
+      + `<section class="card"><h2>Timeline</h2><div id="timeline">${timelineHtml()}</div></section>`
+      + '<section class="card" id="fw-card"><h2>Fireworks nearby</h2><div id="fw">Loading the Qld fireworks list…</div></section>';
   }
 
   function readyCard() {
-    const total = L.READY.reduce((a, g) => a + g.items.length, 0);
-    const done = Object.values(S.ready).filter(Boolean).length;
-    const p = S.profile;
-    const when = p.homeDate ? `Homecoming ${fmtDate(p.homeDate)} (${relDays(p.homeDate)}).` : 'Add a homecoming date in Settings when you know it. The care schedule starts that day.';
-    return `<section class="card hero"><h2>Getting ready</h2><p>${esc(when)}</p>
-      <div class="progress"><span style="width:${Math.round(100 * done / total)}%"></span></div>
-      <p class="muted">${done} of ${total} things done</p>
-      <button class="btn" data-act="tab" data-tab="more" data-scroll="ready">Open the checklist</button></section>`;
+    const items = L.READY.flatMap((g) => g.items);
+    const left = items.filter((i) => !S.ready[i.t]);
+    const n = left[0];
+    return `<section class="card hero"><p class="muted">${n ? 'Next up' : 'Getting ready'}</p><h2>${n ? esc(n.t) : 'Checklist finished'}</h2>
+      ${n ? `<p>${esc(n.d)}</p><button class="btn" data-act="ready-done" data-item="${esc(n.t)}">Done</button>` : ''}
+      <div class="progress"><span style="width:${Math.round(100 * (items.length - left.length) / items.length)}%"></span></div>
+      <p class="muted">${items.length - left.length} of ${items.length} things done</p>
+      <button class="link" data-act="tab" data-tab="more" data-scroll="ready">Open the checklist</button></section>`;
+  }
+
+  const tickHelp = () => `<details class="why tick-how"><summary>Where to feel</summary><ul>${L.TICK_SPOTS.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      <p class="tiny">Use your fingertips against the skin, all over. Do it even when their tick treatment is up to date.</p></details>
+      <button class="link" data-act="sos" data-id="tick">Found a tick?</button>`;
+  // One job as { title, sub, late, button, extra }, for the big card or a row.
+  function jobParts(job) {
+    if (job.kind === 'tick') {
+      const c = L.tickCheck(S.log, today());
+      return { title: 'Daily tick check', sub: c.days == null ? 'Not logged yet' : c.days === 1 ? 'Last done yesterday' : `Last done ${c.days} days ago`, late: c.days > 1,
+        button: ['All clear', 'data-act="q" data-type="tick"'], extra: tickHelp() };
+    }
+    const x = job.item;
+    if (job.kind === 'train') return { title: x.title, sub: `Training, 2 to 5 minutes. Step ${x.step + 1}: ${x.stepTitle}`, button: ['Start', `data-act="plan" data-plan="${x.plan}"`] };
+    return { title: x.title, sub: x.due === today() ? 'Due today' : `Was due ${fmtDate(x.due)}, ${relDays(x.due)}`, late: x.due < today(),
+      button: x.id === 'weigh' ? ['Weigh', 'data-act="weigh"'] : ['Done', `data-act="done" data-id="${x.id}"`] };
+  }
+  function nextUpCard(job) {
+    if (!job) return '<section class="card hero"><p class="muted">Next up</p><h2>All done for today</h2></section>';
+    const j = jobParts(job);
+    return `<section class="card hero"><p class="muted">Next up</p><h2>${esc(j.title)}</h2><p class="${j.late ? 'warn' : 'muted'}">${esc(j.sub)}</p>
+      <button class="btn" ${j.button[1]}>${j.button[0]}</button>${j.extra || ''}</section>`;
+  }
+  function leftTodayCard(jobs) {
+    if (!jobs.length) return '';
+    return `<section class="card"><h2>Also today</h2>${jobs.map((job) => {
+      const j = jobParts(job);
+      return `<div class="job"><div><b>${esc(j.title)}</b><br><small class="${j.late ? 'warn' : ''}">${esc(j.sub)}</small></div><button class="btn sm" ${j.button[1]}>${j.button[0]}</button></div>${j.extra || ''}`;
+    }).join('')}</section>`;
+  }
+
+  function timelineHtml() {
+    const t = L.timeline({ profile: S.profile, log: S.log, sessions: S.sessions, health: S.health, done: S.done, care: schedule(), insurance: S.insurance, fireworks: dogHome() ? fwNear : [] }, today());
+    const far = (d) => Math.abs(L.diffDays(today(), d)) > 300;
+    const clock = (e) => (/^\d{1,2}:\d{2}$/.test(e.time || '') ? `, ${fmtTime(`${e.date}T${e.time.padStart(5, '0')}`)}` : '');
+    const when = (e) => (far(e.date) ? fmtDay(e.date) : `${fmtDate(e.date)}, ${relDays(e.date)}`) + clock(e);
+    const row = (cls) => (e) => `<li class="${cls}"><small>${esc(when(e))}</small><br>${esc(e.text)}</li>`;
+    const missing = !S.profile.homeDate && !S.profile.birthday ? 'birthday and homecoming date' : !S.profile.homeDate ? 'homecoming date' : !S.profile.birthday ? 'birthday' : '';
+    return `<ul class="tl">${t.past.map(row('past')).join('')}
+      <li class="now"><small>Today</small><br><b>${t.now.length ? t.now.map((e) => esc(e.text + clock(e))).join(' · ') : 'Nothing logged yet'}</b></li>
+      ${t.next.map(row('next')).join('')}</ul>
+      ${missing ? `<p class="muted">Add the ${missing} in Settings to see what's coming up.</p><button class="btn" data-act="tab" data-tab="more">Open Settings</button>`
+        : '<button class="link" data-act="tab" data-tab="care">Full care schedule</button>'}`;
   }
 
   function quickLogCard() {
@@ -535,17 +582,6 @@
       </div>${toilet}</section>`;
   }
 
-  function tickCard() {
-    const c = L.tickCheck(S.log, today());
-    const done = c.days === 0;
-    const when = done ? `Done at ${fmtTime(c.last)}` : c.days == null ? 'Not logged yet' : c.days === 1 ? 'Last done yesterday' : `Last done ${c.days} days ago`;
-    return `<section class="card"><h2>Daily tick check</h2>
-      <p class="${c.days > 1 ? 'warn' : 'muted'}">${done ? '✅ ' : ''}${when}</p>
-      ${done ? '' : '<button class="btn" data-act="q" data-type="tick">All clear</button> '}<button class="btn ghost" data-act="sos" data-id="tick">Found a tick</button>
-      <details class="why tick-how"><summary>Where to feel</summary><ul>${L.TICK_SPOTS.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
-      <p class="tiny">Use your fingertips against the skin, all over. Do it even when their tick treatment is up to date.</p></details></section>`;
-  }
-
   // ---------- emergency ----------
   const callLink = (icon, label, name, phone) => `<a class="call" href="tel:${esc(phone.replace(/\s/g, ''))}">${icon} ${label} ${esc(name || '')} <span class="num">${esc(phone)}</span></a>`;
   function emergencyCalls() {
@@ -573,13 +609,6 @@
       ${e.list ? `<p>${esc(e.list)}</p>` : ''}
       <p class="tiny">First aid while you get to a vet, not instead of one. Sources: ${esc(e.src)}. Checked Dec 2026.</p>
       <button class="link" data-act="sos">All emergencies</button>`);
-  }
-
-  function trainingCard() {
-    const list = L.todaysTraining(S.sessions, S.progress, S.enabled, ageW(), today());
-    if (!list.length) return '';
-    return `<section class="card"><h2>Training today</h2><p class="muted">Two to five minutes each, ending on a win.</p>
-      ${list.map((x) => `<button class="row-btn" data-act="plan" data-plan="${x.plan}"><span><b>${esc(x.title)}</b><br><small>Step ${x.step + 1}: ${esc(x.stepTitle)}</small></span><span class="chip ${x.done ? 'ok' : ''}">${x.done ? 'Done' : 'Go'}</span></button>`).join('')}</section>`;
   }
 
   // ---------- fireworks ----------
@@ -632,6 +661,7 @@
     if (!$('#fw')) return;
     const radius = Number(S.settings.radius) || 10;
     fwNear = L.nearbyFireworks(list, home(), geo, today(), 14, radius);
+    $('#timeline').innerHTML = timelineHtml();
     const rows = fwNear.map((f) => `<li><b>${fmtDate(f.date)}, ${/^\d{1,2}:\d{2}$/.test(f.time) ? fmtTime(`${f.date}T${f.time.padStart(5, '0')}`) : esc(f.time)}</b> ${esc(f.suburb)}${f.km != null ? ` <small>${f.km < 1 ? '<1' : Math.round(f.km)} km</small>` : ' <small>distance unknown</small>'}<br><small>${esc(f.address)}${f.eventType ? ` · ${esc(f.eventType)}` : ''}</small></li>`).join('');
     el.innerHTML = `
       <label class="inline">Within <select data-act="radius">${[3, 5, 10, 20].map((n) => `<option ${radius === n ? 'selected' : ''} value="${n}">${n} km</option>`).join('')}</select> of ${esc(home().name)}, next 14 days</label>${home().isDefault ? '<p class="tiny">Set your suburb in Settings for closer results.</p>' : ''}
@@ -714,7 +744,7 @@
       ${i.status !== 'done' ? `<button class="btn sm" data-act="${i.id === 'weigh' ? 'weigh' : 'done'}" data-id="${i.id}">${i.id === 'weigh' ? 'Weigh' : 'Done'}</button>` : ''}</div>`;
   }
 
-  const JUMPS = ['Vet visit', 'Health log', 'Skin and lumps', 'Documents', 'Insurance', 'Local rules', 'Treat recipes'];
+  const JUMPS = ['Vet visit', 'Health log', 'Skin and lumps', 'Documents', 'Insurance', 'Local rules', 'Recipes'];
   const jumpRow = () => `<nav class="tags jumps" aria-label="Jump to">${JUMPS.map((t) => `<button class="tag" data-act="jump" data-to="${t}">${t}</button>`).join('')}</nav>`;
   const viewCare = () => jumpRow() + scheduleCard() + vetCard() + healthCard() + spotsCard() + docsCard() + insuranceCard() + rulesCard() + recipesCard();
   function scheduleCard() {
@@ -925,6 +955,7 @@
       if (S.profile.photoId === id) { delete S.profile.photoId; save('profile'); }
       closeSheet(); toast('Photo deleted'); render();
     } else if (a === 'sos') emergencySheet(b.dataset.id);
+    else if (a === 'ready-done') { S.ready[b.dataset.item] = true; save('ready'); toast('Ticked off the checklist'); render(); }
     else if (a === 'recipe') recipeSheet(b.dataset.id);
     else if (a === 'jump') { const h = [...document.querySelectorAll('#main h2')].find((x) => x.textContent === b.dataset.to); if (h) h.closest('.card').scrollIntoView(); }
     else if (a === 'ins-edit') insuranceSheet();
@@ -1113,6 +1144,8 @@
   $('#sheet-close').addEventListener('click', closeSheet);
 
   render();
+  // Phones keep the app open overnight: redraw Today when it's reopened on a new day.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'today' && renderedDay !== today()) render(); });
   docsLoaded.then(() => { if (tab === 'care') render(); });
   // Photos load after the first paint; if storage is unavailable the rest of the app still works.
   PhotoDB.all().then((list) => { photos = list || []; if (photos.length || S.profile.photoId) render(); })
