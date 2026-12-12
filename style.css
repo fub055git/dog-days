@@ -11,7 +11,7 @@
   --good: #23704a;
   --warn: #a8431a;
   --danger: #b3352f;
-  --lv0: #3f9d68; --lv1: #9cc65a; --lv2: #f0b93a; --lv3: #e57a3a; --lv4: #c63d3d;
+  --lv0: #3f9d68; --lv2: #f0b93a; --lv3: #e57a3a; --lv4: #c63d3d;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -92,17 +92,6 @@ small { font-size: 17px; }
 .care small { color: var(--muted); }
 details.why { margin: -4px 0 6px; font-size: 18px; }
 details.why summary { color: var(--muted); font-size: 17px; cursor: pointer; }
-
-.seg { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 3px; margin: 4px 0 10px; }
-.seg button { border: 0; background: none; padding: 6px 14px; border-radius: 8px; font-size: 18px; }
-.seg button.on { background: var(--card); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-.strip { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; }
-.hr { height: 38px; border-radius: 5px; display: flex; align-items: flex-end; justify-content: center; font-size: 13px; color: rgba(0,0,0,.85); padding-bottom: 2px; }
-.hr.now { outline: 2.5px solid var(--ink); outline-offset: 1px; }
-.lv0 { background: var(--lv0); } .lv1 { background: var(--lv1); } .lv2 { background: var(--lv2); } .lv3 { background: var(--lv3); } .lv4 { background: var(--lv4); }
-.hr.lv4 { color: #fff; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 15px; color: var(--muted); margin: 6px 0; }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
 
 ul.fw { list-style: none; padding: 0; margin: 8px 0; }
 ul.fw li { padding: 8px 0; border-top: 1px solid var(--line); }

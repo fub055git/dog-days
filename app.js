@@ -27,7 +27,7 @@
     asks: get('asks', []),
     insurance: get('insurance', {}),
     costs: get('costs', []),
-    settings: get('settings', { surface: 'concrete', radius: 10, heatDay: 0 }),
+    settings: get('settings', { radius: 10 }),
   };
   const save = (k) => set(k, S[k]);
 
@@ -38,7 +38,6 @@
   const today = () => localISO();
   const fmtDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); };
   const fmtDay = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }); };
-  const fmtHour = (h) => (h === 0 || h === 24 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
   const fmtTime = (stamp) => { const [h, m] = stamp.slice(11, 16).split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'am' : 'pm'}`; };
   const relDays = (iso) => { const n = L.diffDays(today(), iso); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n < 0 ? `${-n} days ago` : `in ${n} days`; };
 
@@ -460,7 +459,7 @@
     document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     const v = { today: viewToday, train: viewTrain, care: viewCare, log: viewLog, more: viewMore }[tab]();
     $('#main').innerHTML = v;
-    if (tab === 'today') { drawHeat(); drawFireworks(); }
+    if (tab === 'today') drawFireworks();
   }
 
   // ---------- Today ----------
@@ -474,7 +473,6 @@
       if (due.length) out.push(`<section class="card"><h2>Care coming up</h2>${due.map(careRow).join('')}<button class="link" data-act="tab" data-tab="care">Full schedule</button></section>`);
       out.push(trainingCard());
     }
-    out.push(`<section class="card" id="heat-card"><h2>Walk weather</h2><div id="heat">Loading forecast…</div></section>`);
     out.push(`<section class="card" id="fw-card"><h2>Fireworks nearby</h2><div id="fw">Loading the Qld fireworks list…</div></section>`);
     return out.join('');
   }
@@ -559,50 +557,6 @@
       ${list.map((x) => `<button class="row-btn" data-act="plan" data-plan="${x.plan}"><span><b>${esc(x.title)}</b><br><small>Step ${x.step + 1}: ${esc(x.stepTitle)}</small></span><span class="chip ${x.done ? 'ok' : ''}">${x.done ? 'Done' : 'Go'}</span></button>`).join('')}</section>`;
   }
 
-  // ---------- heat ----------
-  async function fetchWeather(force) {
-    const h = home();
-    const c = get('wx', null);
-    const fresh = c && c.lat === h.lat && c.lon === h.lon && Date.now() - c.at < 60 * 60e3 && c.hours[0].time.startsWith(today());
-    if (fresh && !force) return c;
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${h.lat}&longitude=${h.lon}&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,shortwave_radiation&timezone=Australia%2FBrisbane&forecast_days=2`;
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('forecast ' + r.status);
-    const j = await r.json();
-    const H = j.hourly;
-    const hours = H.time.map((t, i) => ({ time: t, temp: H.temperature_2m[i], rh: H.relative_humidity_2m[i], wind: H.wind_speed_10m[i], sw: H.shortwave_radiation[i] }));
-    const out = { at: Date.now(), lat: h.lat, lon: h.lon, hours };
-    set('wx', out);
-    return out;
-  }
-
-  async function drawHeat(force) {
-    const el = $('#heat'); if (!el) return;
-    const noForecast = `<p class="muted">No forecast for this day (offline?). <button class="link" data-act="heat-refresh">Try again</button></p>`;
-    let wx;
-    try { wx = await fetchWeather(force); } catch (e) { wx = get('wx', null); }
-    if (!$('#heat')) return;
-    const day = S.settings.heatDay ? L.addDays(today(), 1) : today();
-    // A cache from an earlier day may not cover the chosen day: say so rather than advising "no walk times".
-    if (!wx || !wx.hours.some((h) => h.time.startsWith(day))) { el.innerHTML = noForecast; return; }
-    const p = S.profile;
-    const rated = L.hourlyHeat(wx.hours, { darkCoat: p.coat === 'dark', acclim: p.acclim, overweight: p.overweight }, ageW(), S.settings.surface);
-    const hrs = rated.filter((r) => r.date === day && r.hour >= 5 && r.hour <= 20);
-    const wins = L.walkWindows(rated, day, 1);
-    const nowH = new Date().getHours();
-    const winText = wins.length ? wins.map((w) => `${fmtHour(w.from)}–${fmtHour(w.to)}`).join(', ') : 'none: keep to toilet breaks in shade and play brain games inside';
-    const hottest = hrs.reduce((a, r) => (r.level > a.level || (r.level === a.level && Math.max(r.dogAT, r.surf - 15) > Math.max(a.dogAT, a.surf - 15)) ? r : a), hrs[0] || { level: 0 });
-    const peakSurf = Math.round(Math.max(...hrs.map((r) => r.surf)));
-    el.innerHTML = `
-      <div class="seg">${['Today', 'Tomorrow'].map((t, i) => `<button data-act="heat-day" data-day="${i}" class="${S.settings.heatDay === i ? 'on' : ''}">${t}</button>`).join('')}</div>
-      <div class="strip">${hrs.map((r) => `<div class="hr lv${r.level} ${!S.settings.heatDay && r.hour === nowH ? 'now' : ''}" title="${fmtHour(r.hour)}: ${L.LEVELS[r.level]}"><span>${r.hour % 12 || 12}</span></div>`).join('')}</div>
-      <div class="legend">${L.LEVELS.map((l, i) => `<span><i class="lv${i}"></i>${l}</span>`).join('')}</div>
-      <p><b>Good walk times:</b> ${esc(winText)}.</p>
-      ${hottest.level >= 2 ? `<p class="warn">Hottest around ${fmtHour(hottest.hour)} (${L.LEVELS[hottest.level].toLowerCase()}, mostly ${hottest.by === 'paw' ? 'hot ground' : 'body heat'}). ${esc(S.settings.surface === 'grass' ? 'Grass' : L.SURFACES[S.settings.surface].label)} reaches about ${peakSurf}°C.</p>` : ''}
-      <label class="inline">Walking on <select data-act="surface">${Object.entries(L.SURFACES).map(([k, s]) => `<option value="${k}" ${S.settings.surface === k ? 'selected' : ''}>${s.label}</option>`).join('')}</select></label>
-      <p class="tiny">Open-Meteo forecast for ${esc(home().name)}${home().isDefault ? ' (set your suburb in Settings)' : ''}, updated ${new Date(wx.at).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}. Paw Window's heat model. Estimates only. <button class="link" data-act="heat-refresh">Refresh</button></p>`;
-  }
-
   // ---------- fireworks ----------
   const FW_URL = 'https://www.data.qld.gov.au/api/3/action/datastore_search?resource_id=346d58fc-b7c1-4c38-bf4d-c9d5fb43ce7b&limit=1000';
   async function fetchFireworks(force) {
@@ -655,7 +609,7 @@
     fwNear = L.nearbyFireworks(list, home(), geo, today(), 14, radius);
     const rows = fwNear.map((f) => `<li><b>${fmtDate(f.date)}, ${/^\d{1,2}:\d{2}$/.test(f.time) ? fmtTime(`${f.date}T${f.time.padStart(5, '0')}`) : esc(f.time)}</b> ${esc(f.suburb)}${f.km != null ? ` <small>${f.km < 1 ? '<1' : Math.round(f.km)} km</small>` : ' <small>distance unknown</small>'}<br><small>${esc(f.address)}${f.eventType ? ` · ${esc(f.eventType)}` : ''}</small></li>`).join('');
     el.innerHTML = `
-      <label class="inline">Within <select data-act="radius">${[3, 5, 10, 20].map((n) => `<option ${radius === n ? 'selected' : ''} value="${n}">${n} km</option>`).join('')}</select> of ${esc(home().name)}, next 14 days</label>
+      <label class="inline">Within <select data-act="radius">${[3, 5, 10, 20].map((n) => `<option ${radius === n ? 'selected' : ''} value="${n}">${n} km</option>`).join('')}</select> of ${esc(home().name)}, next 14 days</label>${home().isDefault ? '<p class="tiny">Set your suburb in Settings for closer results.</p>' : ''}
       ${fwNear.length ? `<ul class="fw">${rows}</ul><button class="btn" data-act="fw-ics">Add to calendar (alert 2 h before)</button>` : '<p>None notified nearby. Illegal backyard fireworks won\'t show here, and New Year\'s Eve lists fill up late in December.</p>'}
       ${fwNear.some((f) => f.km == null) ? '<p class="tiny">"Distance unknown": the suburb couldn\'t be found on the map. Add your postcode in Settings to keep only ones in your postcode.</p>' : ''}
       <p class="tiny">Registered displays from the Qld Explosives Inspectorate (open data). Operators must notify at least 7 days ahead. <button class="link" data-act="fw-refresh">Refresh</button></p>`;
@@ -810,10 +764,7 @@
         <label class="btn ghost sm">${pic ? 'Change photo' : 'Choose photo'}<input id="profile-photo-input" type="file" accept="image/*" hidden></label></div>
       ${field('name', 'Name')}${field('breed', 'Breed')}
       <div class="form-row">${field('birthday', 'Birthday', 'date')}${field('homeDate', 'Homecoming day', 'date')}</div>
-      <div class="form-row"><label class="block">Coat<select data-prof="coat"><option value="">Light or mixed</option><option value="dark" ${p.coat === 'dark' ? 'selected' : ''}>Dark (black, brindle)</option></select></label>
-      <label class="block">Used to Gold Coast heat?<select data-prof="acclim"><option value="">Normal</option><option value="used" ${p.acclim === 'used' ? 'selected' : ''}>Yes, well used to it</option><option value="new" ${p.acclim === 'new' ? 'selected' : ''}>No, new to heat</option></select></label></div>
       <label class="inline"><input type="checkbox" data-prof="desexed" ${p.desexed ? 'checked' : ''}> Desexed</label>
-      <label class="inline"><input type="checkbox" data-prof="overweight" ${p.overweight ? 'checked' : ''}> Carrying extra weight</label>
       <h3>Flea, tick and heartworm product</h3>
       <div class="form-row">${field('preventiveName', 'Product name', 'text', 'placeholder="e.g. a monthly chew"')}
       <label class="block">Given every<select data-prof="preventiveDays">${[[30, 'Month'], [90, '3 months'], [14, '2 weeks'], [7, 'Week']].map(([d, t]) => `<option value="${d}" ${Number(p.preventiveDays || 30) === d ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
@@ -840,7 +791,6 @@
       <li>Breeder check: Queensland Dog Breeder Register (qdbr.daf.qld.gov.au)</li>
       <li>Staffy DNA tests: The Kennel Club (HC-HSF4), breed clubs (L-2-HGA)</li>
       <li>Fireworks: Qld open data, Upcoming fireworks displays (RSHQ)</li>
-      <li>Weather: Open-Meteo. Heat model from Paw Window (BOM apparent temperature + surface heating)</li>
       <li>Local rules: City of Gold Coast, Queensland Government, RSPCA Queensland (linked in the card)</li>
       <li>Lump advice: PDSA, University of Illinois College of Veterinary Medicine</li>
       <li>First-aid guide: each card names its sources (RSPCA, AWLQ, Greencross, Vet Voice and others)</li>
@@ -894,9 +844,7 @@
       download('dog-days-care.ics', L.buildICS([...L.careEvents(schedule(), S.profile.name), ...L.insuranceEvents(S.insurance, S.profile.name, today())]), 'text/calendar'); toast('Open the file to add it to your calendar');
     } else if (a === 'fw-ics') {
       download('dog-days-fireworks.ics', L.buildICS(L.fireworksEvents(fwNear)), 'text/calendar'); toast('Open the file to add it to your calendar');
-    } else if (a === 'heat-refresh') drawHeat(true);
-    else if (a === 'fw-refresh') drawFireworks(true);
-    else if (a === 'heat-day') { S.settings.heatDay = Number(b.dataset.day); save('settings'); drawHeat(); }
+    } else if (a === 'fw-refresh') drawFireworks(true);
     else if (a === 'plan') { openPlan = openPlan === b.dataset.plan ? null : b.dataset.plan; if (tab !== 'train') { tab = 'train'; openPlan = b.dataset.plan; } render(); const e = b.dataset.plan && document.querySelector(`[data-plan="${b.dataset.plan}"].card-head`); if (e) e.scrollIntoView({ block: 'start' }); }
     else if (a === 'rate') {
       const p = L.PLANS.find((x) => x.id === b.dataset.plan);
@@ -1077,8 +1025,7 @@
       S.profile[k] = t.type === 'checkbox' ? t.checked : k === 'preventiveDays' ? Number(t.value) : t.value.trim();
       save('profile'); header();
       if (['birthday', 'homeDate', 'name'].includes(k)) toast('Saved');
-    } else if (t.dataset.act === 'surface') { S.settings.surface = t.value; save('settings'); drawHeat(); }
-    else if (t.dataset.act === 'radius') { S.settings.radius = Number(t.value); save('settings'); drawFireworks(); }
+    } else if (t.dataset.act === 'radius') { S.settings.radius = Number(t.value); save('settings'); drawFireworks(); }
     else if (t.dataset.act === 'ready') { S.ready[t.dataset.item] = t.checked; save('ready'); }
     else if (t.dataset.act === 'enable') {
       const id = t.dataset.plan;

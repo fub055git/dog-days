@@ -124,24 +124,6 @@ test('every plan step has a title, method and goal', () => {
   for (const p of L.PLANS) for (const s of p.steps) assert.ok(s.t && s.how && s.goal, `${p.id}: ${s.t}`);
 });
 
-test('heat: cool morning is fine, hot sunny afternoon is not, puppy rates warmer', () => {
-  const hours = [];
-  for (let h = 0; h < 24; h++) {
-    const sun = Math.max(0, Math.sin(Math.PI * (h - 5) / 14));
-    hours.push({ time: `2026-12-20T${String(h).padStart(2, '0')}:00`, temp: 24 + 9 * sun, rh: 60, wind: 10, sw: 1000 * sun });
-  }
-  const r = L.hourlyHeat(hours, {}, 60, 'concrete');
-  assert.ok(r[6].level <= 1, `6 am level ${r[6].level}`);
-  assert.ok(r[13].level >= 3, `1 pm level ${r[13].level}`);
-  assert.ok(r[13].surf > r[13].temp + 10, 'footpath much hotter than air in sun');
-  const w = L.walkWindows(r, '2026-12-20', 1);
-  assert.ok(w.length >= 1 && w[0].from === 5, JSON.stringify(w));
-  const pup = L.hourlyHeat(hours, {}, 12, 'concrete');
-  assert.ok(pup[10].dogAT > r[10].dogAT);
-  const grass = L.hourlyHeat(hours, {}, 60, 'grass');
-  assert.ok(grass[13].surf < r[13].surf);
-});
-
 test('fireworks: parse open data records and find nearby ones', () => {
   const recs = [
     { 'Display Date': 'Tuesday, 24 November 2026', 'Times(s)': '19:20', Suburb: 'GOLD COAST', PCode: 4217, 'Display Address': 'Broadwater Parklands', 'Event Type': 'Public', 'Display Type': 'Outdoor Display' },

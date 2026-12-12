@@ -1,5 +1,5 @@
 // Same pattern as the gym tracker. Bump CACHE_NAME whenever app.js, logic.js and index.html change together.
-const CACHE_NAME = 'dog-days-v11';
+const CACHE_NAME = 'dog-days-v12';
 const ASSETS = ['./', './index.html', './style.css', './logic.js', './app.js', './manifest.json', './icon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -12,7 +12,7 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
-// Own files: answer from the cache, refresh in the background. Weather and fireworks APIs (other origins) go straight to the network.
+// Own files: answer from the cache, refresh in the background. The fireworks and suburb lookup APIs (other origins) go straight to the network.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(

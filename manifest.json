@@ -1,7 +1,7 @@
 {
   "name": "Dog Days",
   "short_name": "Dog Days",
-  "description": "Puppy training, care schedule and Gold Coast walk weather",
+  "description": "Puppy training, care schedule and health records",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#eef6f5",

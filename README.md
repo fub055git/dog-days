@@ -3,7 +3,7 @@
 A personal puppy app (PWA) for an English Staffy on the Gold Coast. It's built like the gym tracker: plain HTML, CSS and JS, no build step, and data kept in this phone's localStorage under `dd_` keys.
 
 ## What it does
-- **Today:** quick log (fed x/meals for age, walk, wee, poo, accident, weight), a "next toilet break" estimate, care items coming up, training for today, walk weather and nearby fireworks.
+- **Today:** quick log (fed x/meals for age, walk, wee, poo, accident, weight), a "next toilet break" estimate, care items coming up, the daily tick check, training for today and nearby fireworks.
 - **SOS button** (top right, every tab): vet numbers, the poisons helpline and first-aid cards for paralysis tick, snake bite, heatstroke, cane toad and poisoning. It's all in `logic.js`, so it works offline. Each card names its sources.
 - **Daily tick check** (Today tab): one tap for "All clear", where to feel, and "Found a tick" opens the tick card. Checks show in the Log history.
 - **Getting ready mode:** runs until the homecoming date. A checklist covers rescue vs breeder, the Qld supply number check, Staffy DNA tests (L-2-HGA, HC), insurance, supplies and cane toads.
@@ -16,13 +16,12 @@ A personal puppy app (PWA) for an English Staffy on the Gold Coast. It's built l
 - **Local rules** (Care tab): City of Gold Coast and Queensland rules in `RULES`, each with its official link. Read 12 Dec 2026; recheck fines each July and council rules each September.
 - **Skin and lumps** (Care tab): dated checks with a size, note and photo, the first and latest photos side by side, and a monthly recheck flag. It never treats a shrinking lump as good news, because some serious ones come and go (University of Illinois). Photos sit in the documents store as "Skin or lump photo", so they are in the backup, but they don't show in the Documents card. Advice: PDSA, read 12 Dec 2026.
 - **Documents** (Care tab): certificates, insurance, registration and receipts as photos or PDFs, on their own or attached to a health entry. Photos are shrunk to 2200 px; PDFs are kept as they are, up to 15 MB. They live in their own IndexedDB database (`dog-days-docs`, store `docs`) and ARE in the backup file. Only PDF and JPEG can be stored, and restores check this, because a stored web page could read the app's data when opened.
-- **Walk weather:** a live Open-Meteo hourly forecast for your suburb, run through Paw Window's heat model (dog apparent temperature + footpath heating). It shows a 5 am–9 pm strip and good walk times.
 - **Fireworks:** the Qld open-data list of upcoming displays (RSHQ), filtered to within N km of your suburb over the next 14 days. Suburbs are geocoded with Open-Meteo and cached. It exports an .ics file with an alert 2 hours before each display.
 - **Photos:** a photo diary on the Log tab (choose several at once from the library or camera). Each is dated from its EXIF "taken" date (else today) and shown with the age and the weight logged nearest that day; you can edit the date and note. Any photo can be the profile photo, shown in the header and on the emergency card. Photos are shrunk to 1600 px (360 px thumbnails) and kept in IndexedDB (`dog-days` db, `photos` store), not localStorage, and are NOT in the backup file.
 - **Settings:** dog profile and photo, contacts, an emergency card (tap to call), a sitter sheet (share/copy), the checklist, and backup save/restore.
 
 ## Files
-- `logic.js`: pure rules and content (dates, care schedule, training plans, heat model, fireworks parsing, .ics, sitter text). It's also a CommonJS module for tests.
+- `logic.js`: pure rules and content (dates, care schedule, training plans, fireworks parsing, .ics, sitter text). It's also a CommonJS module for tests.
 - `app.js`: storage, fetching and rendering.
 - `index.html`, `style.css`, `manifest.json`, `icon.svg`, `sw.js` (cache-first for its own files; APIs always go to the network).
 - `tests/logic.test.js`: `npm test` (node:test, no installs).
@@ -37,7 +36,7 @@ A personal puppy app (PWA) for an English Staffy on the Gold Coast. It's built l
 - Animal Poisons Helpline 1300 869 738. Its website says 24/7, consultations from $79 (read 12 Dec 2026).
 - First aid (read 12 Dec 2026): sources are named on each card in `EMERGENCY`. Where they differ, the card keeps to what they share: RSPCA Queensland allows a gentle mouth flush for toads but Greencross says no hose or tap, so the card only says to wipe. "Don't make them vomit yourself" is our own caution, not a quoted source. Have a vet look over the cards.
 - Queensland Dog Breeder Register: qdbr.daf.qld.gov.au (supply number check).
-- Fireworks API: `data.qld.gov.au` datastore, resource `346d58fc-b7c1-4c38-bf4d-c9d5fb43ce7b` (CORS open). Weather: `api.open-meteo.com` (CORS open, no key).
+- Fireworks API: `data.qld.gov.au` datastore, resource `346d58fc-b7c1-4c38-bf4d-c9d5fb43ce7b` (CORS open). Suburb lookup: `geocoding-api.open-meteo.com` (CORS open, no key).
 
 ## Notes
 - The care schedule needs both the birthday and the homecoming date; every date counts from them.

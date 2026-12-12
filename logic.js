@@ -251,65 +251,6 @@
     ] },
   ];
 
-  // ---------- heat (Paw Window's model, fed by an hourly forecast) ----------
-  const HEAT_BANDS = [26, 30, 34, 38];
-  const PAW_BANDS = [42, 48, 52];
-  const PAW_TO_LEVEL = [0, 1, 3, 4];
-  const LEVELS = ['Great', 'Good', 'With care', 'Toilet only', 'No walk'];
-  const SURFACES = {
-    concrete: { label: 'Concrete footpath', k: 20, tau: 1.4 },
-    bitumen: { label: 'Bitumen road', k: 29, tau: 1.6 },
-    sand: { label: 'Dry sand', k: 25, tau: 0.8 },
-    grass: { label: 'Grass', k: 8, tau: 0.6 },
-  };
-  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-  function dewPoint(t, rh) { const g = Math.log(clamp(rh, 1, 100) / 100) + 17.27 * t / (237.7 + t); return 237.7 * g / (17.27 - g); }
-  const vapour = (td) => 6.105 * Math.exp(17.27 * td / (237.7 + td));
-
-  function dogMod(dog, ageW) {
-    let m = 0;
-    if (ageW != null && ageW < 52) m += 1;
-    if (ageW != null && ageW > 52 * 8) m += 2;
-    if (dog.overweight) m += 3;
-    if (dog.acclim === 'new') m += 2;
-    if (dog.acclim === 'used') m -= 1;
-    return m;
-  }
-
-  // hours: [{ time: 'YYYY-MM-DDTHH:00', temp, rh, wind (km/h), sw (W/m², mean of the hour before) }]
-  function hourlyHeat(hours, dog, ageW, surfaceKey = 'concrete') {
-    const S = SURFACES[surfaceKey] || SURFACES.concrete;
-    const mod = dogMod(dog || {}, ageW);
-    let lag = 0;
-    return hours.map((h) => {
-      const v = (h.wind || 0) / 3.6;
-      const wDog = 0.6 * v;
-      const wf = 31 / (23 + 4 * v);
-      lag += ((h.sw || 0) - lag) * (1 - Math.exp(-1 / S.tau));
-      const surf = h.temp + S.k * lag / 1000 * wf;
-      const e = vapour(dewPoint(h.temp, h.rh));
-      const Q = 0.12 * (h.sw || 0);
-      const dogAT = h.temp + 0.348 * e - 0.70 * wDog + 0.70 * Q / (wDog + 10) - 4.25 + mod
-        + (dog && dog.darkCoat ? 1.5 * Math.min(1, (h.sw || 0) / 800) : 0);
-      let heat = 0; while (heat < 4 && dogAT >= HEAT_BANDS[heat]) heat++;
-      let paw = 0; while (paw < 3 && surf >= PAW_BANDS[paw]) paw++;
-      const level = Math.max(heat, PAW_TO_LEVEL[paw]);
-      return { time: h.time, hour: Number(h.time.slice(11, 13)), date: h.time.slice(0, 10), temp: h.temp, dogAT, surf, level, by: PAW_TO_LEVEL[paw] > heat ? 'paw' : 'heat' };
-    });
-  }
-
-  // Runs of daytime hours (5 am to 9 pm) on `date` at or below maxLevel.
-  function walkWindows(rated, date, maxLevel = 1) {
-    const day = rated.filter((r) => r.date === date && r.hour >= 5 && r.hour <= 20);
-    const out = []; let run = null;
-    for (const r of day) {
-      if (r.level <= maxLevel) { if (!run) run = { from: r.hour, to: r.hour + 1, best: r.level }; else { run.to = r.hour + 1; run.best = Math.min(run.best, r.level); } }
-      else if (run) { out.push(run); run = null; }
-    }
-    if (run) out.push(run);
-    return out;
-  }
-
   // ---------- fireworks (Qld open data: Upcoming fireworks displays) ----------
   const MONTHS = { january: 1, february: 2, march: 3, april: 4, may: 5, june: 6, july: 7, august: 8, september: 9, october: 10, november: 11, december: 12 };
   const titleCase = (s) => String(s || '').toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
@@ -734,7 +675,6 @@
     fitSize, exifDate, nearestWeight, sortPhotos,
     addDays, diffDays, addMonths, ageWeeks, ageText, hasDog, careSchedule, status, mealsPerDay, toiletGapHours,
     PLANS, stepAdvice, todaysTraining, SOCIAL, socialPhase, READY,
-    LEVELS, SURFACES, hourlyHeat, walkWindows, dogMod,
     parseFireworks, parseFwDate, nearbyFireworks, haversineKm, fwKey,
     buildICS, careEvents, fireworksEvents, sitterText,
   };
