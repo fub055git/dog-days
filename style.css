@@ -194,7 +194,7 @@ a.btn { text-decoration: none; }
 .sheet-panel ol, .sheet-panel ul, .tick-how ul { margin: 0; padding-left: 26px; }
 .sheet-panel li { margin: 6px 0; }
 details.tick-how { margin: 12px 0 0; }
-.sheet-panel ul.dont { list-style: none; padding: 0; margin-top: 12px; }
+ul.dont { list-style: none; padding: 0; margin-top: 12px; }
 .dont li { color: var(--warn); font-weight: 600; }
 .dont li::before { content: "✕ "; }
 

@@ -607,6 +607,36 @@
   // Where sources differ, only what they share is used. The screen always shows the vet's number first.
   // CPR follows the 2024 RECOVER veterinary guidelines (read in full); checks and airway steps are from PDSA.
   // Optional parts: `check` (shown before the steps), `signs`, `after`, `call` (an extra number).
+  // Treat recipes, reworded from the linked pages (read 12 Dec 2026). Treats only: home-cooked dinners are easy to get wrong.
+  const RECIPES = [
+    { id: 'pumpkin', icon: '🎃', title: 'Pumpkin cookies', meta: '150°C, 12 minutes, makes 20',
+      items: ['145 g plain pumpkin purée', '55 g grated carrot', '60 g applesauce (no xylitol)', '160 g rice flour', '25 g oats', '20 g plain flour, for rolling'],
+      steps: ['Heat the oven to 150°C and line a tray.', 'Blend the pumpkin, carrot and applesauce until smooth.', 'Mix the rice flour and oats, then stir in the blend to make a dough.', 'Roll out to about 6 mm on the plain flour and cut 20 biscuits.', 'Bake for 12 minutes, turning them just after halfway. Cool before serving.'],
+      notes: ['Adult dogs under 15 kg: one a day. Over 15 kg: two a day. Give 10% less of their normal food.', 'Freeze the extras.'],
+      link: ['PDSA (vet-approved)', 'https://pdsa.org.uk/what-we-do/blog/homemade-pet-treats-for-cats-and-dogs-pumpkin-cookies'] },
+    { id: 'pbpumpkin', icon: '🥜', title: 'Peanut butter and pumpkin biscuits', meta: '175°C, 5 to 10 minutes, makes about 25',
+      items: ['½ cup peanut butter (no xylitol)', '1 cup plain pumpkin purée', 'Up to 1½ cups flour'],
+      steps: ['Heat the oven to 175°C and line a tray.', 'Mix the peanut butter and pumpkin.', 'Add flour a bit at a time until it makes a dough.', 'Roll out and cut small.', 'Bake for 5 to 10 minutes until firm. Cool before serving.'],
+      notes: ['About 50 to 60 calories each at full size, so smaller is better.', 'Keeps 5 days in an airtight container, 2 weeks in the fridge or 3 months in the freezer.', 'Not for dogs prone to pancreatitis, because of the fat.'],
+      link: ['Dr Buzby\'s (written by a vet)', 'https://toegrips.com/holiday-dog-treat/'] },
+    { id: 'kumara', icon: '🍠', title: 'Peanut butter and sweet potato cookies', meta: '180°C, 20 minutes',
+      items: ['1 cup flour', '½ cup rolled oats', '1 egg', '4 tablespoons peanut butter (no xylitol)', '½ cup mashed sweet potato'],
+      steps: ['Heat the oven to 180°C and line a tray.', 'Mix everything and knead into a dough, adding a little water if it needs it.', 'Roll out to 5 mm and cut.', 'Bake for about 20 minutes until golden and firm. Cool before serving.'],
+      notes: ['The recipe doesn\'t say how long they keep.'],
+      link: ['SPCA New Zealand', 'https://spca.nz/advice-and-welfare/article/homemade-treats-for-your-dog'] },
+    { id: 'pupcakes', icon: '🧁', title: 'Birthday pupcakes', meta: '180°C, 20 to 25 minutes',
+      items: ['2 large bananas', '½ cup peanut butter (no xylitol)', '¼ cup coconut oil', '½ cup finely grated carrot', '3 cups finely ground oats', 'Up to ½ cup unsweetened soy milk, if it\'s dry'],
+      steps: ['Heat the oven to 180°C and line a cupcake tray.', 'Mash the bananas with the peanut butter, then stir in the coconut oil.', 'Add the carrot and ground oats. Loosen with a dash of soy milk if needed.', 'Spoon into the tray and bake for 20 to 25 minutes until golden. Cool before serving.'],
+      notes: ['High in fat, so share small pieces on special days.', 'The recipe doesn\'t say how long they keep.'],
+      link: ['RSPCA Queensland', 'https://www.rspcaqld.org.au/blog/trending-now/pupcake-recipe'] },
+  ];
+  const DINNER_EXTRAS = ['Boiled chicken or lamb, with no bones or onion', 'Cooked pumpkin or carrot', 'Plain rice or pasta', 'Tinned sardines, tuna or salmon in spring water, with no bones'];
+  const TREAT_DONTS = [
+    'Don\'t use peanut butter or applesauce with xylitol (also called birch sugar). Check the label.',
+    'Don\'t use onion, garlic, grapes, raisins or sultanas, chocolate, macadamias, avocado or mushrooms.',
+    'Don\'t give raw bread dough or cooked bones.',
+  ];
+
   // Gold Coast after-hours vets. Phones: council's dog attacks page. Hours: see README. Confirmed 24/7 first.
   const ER_VETS = [
     { name: 'SASH Gold Coast', phone: '07 5584 7300', address: 'Shop 6/20 Scottsdale Dr, Robina (enter The Home Hub from Christine Ave)', hours: 'Open 24 hours, every day' },
@@ -703,7 +733,7 @@
     COSTS, parseMoney, fmtMoney, validCost, costTotals,
     validInsurance, nextRenewal, insuranceWaits, insuranceEvents, RULES,
     SPOT_PHOTO, SPOT_SOONER, validSpot, spotChecks, spotInfo, VET_ASKS, validAsk, vetSheet,
-    EMERGENCY, ER_VETS, TICK_SPOTS, tickCheck,
+    RECIPES, DINNER_EXTRAS, TREAT_DONTS, EMERGENCY, ER_VETS, TICK_SPOTS, tickCheck,
     HEALTH_TYPES, CARE_TITLES, validHealth, healthTimeline, currentMeds,
     DOC_KINDS, DOC_MAX, docFileType, validDoc, fileName, fmtSize,
     fitSize, exifDate, nearestWeight, sortPhotos,

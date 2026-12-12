@@ -434,6 +434,25 @@
       <p class="tiny">Read from the linked pages on 12 Dec 2026. Fines and rules change, so check the link before relying on one.</p></section>`;
   }
 
+  const treatDonts = () => `<ul class="dont">${L.TREAT_DONTS.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
+  function recipesCard() {
+    return `<section class="card"><h2>Treat recipes</h2><p class="muted">Treats, not dinners. Keep them to 10% or less of the day's calories.</p>
+      ${L.RECIPES.map((r) => `<button class="row-btn" data-act="recipe" data-id="${r.id}"><span>${r.icon} <b>${esc(r.title)}</b><br><small>${esc(r.meta)}</small></span></button>`).join('')}
+      ${treatDonts()}
+      <details class="why rules"><summary>Simple extras with dinner</summary><ul>${L.DINNER_EXTRAS.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        <p>Small amounts, now and then. <a href="https://kb.rspca.org.au/categories/companion-animals/dogs/caring-for-my-dog/what-should-i-feed-my-dog" target="_blank" rel="noopener">RSPCA feeding advice</a></p></details>
+      <p class="tiny">Puppy or health problem? Ask your vet first. If they eat something on the ✕ list, tap SOS.</p></section>`;
+  }
+  function recipeSheet(id) {
+    const r = L.RECIPES.find((x) => x.id === id);
+    if (!r) return;
+    const ul = (tag, list) => `<${tag}>${list.map((t) => `<li>${esc(t)}</li>`).join('')}</${tag}>`;
+    sheet(`<h2>${r.icon} ${esc(r.title)}</h2><p class="muted">${esc(r.meta)}</p>
+      <h3>You need</h3>${ul('ul', r.items)}<h3>Do this</h3>${ul('ol', r.steps)}${treatDonts()}
+      <h3>Good to know</h3>${ul('ul', [...r.notes, 'New food? Start with one small piece. For a puppy, ask your vet first.'])}
+      <p class="tiny">Recipe from <a href="${esc(r.link[1])}" target="_blank" rel="noopener">${esc(r.link[0])}</a>, read 12 Dec 2026.</p>`);
+  }
+
   function docsCard() {
     const groups = L.DOC_KINDS.map((k) => [k, docs.filter((d) => d.kind === k).sort(byDate)]).filter(([, l]) => l.length);
     const body = docsState === 'failed' ? '<p class="warn">This browser is blocking document storage, so documents can\'t be shown or added.</p>'
@@ -695,9 +714,9 @@
       ${i.status !== 'done' ? `<button class="btn sm" data-act="${i.id === 'weigh' ? 'weigh' : 'done'}" data-id="${i.id}">${i.id === 'weigh' ? 'Weigh' : 'Done'}</button>` : ''}</div>`;
   }
 
-  const JUMPS = ['Vet visit', 'Health log', 'Skin and lumps', 'Documents', 'Insurance', 'Local rules'];
+  const JUMPS = ['Vet visit', 'Health log', 'Skin and lumps', 'Documents', 'Insurance', 'Local rules', 'Treat recipes'];
   const jumpRow = () => `<nav class="tags jumps" aria-label="Jump to">${JUMPS.map((t) => `<button class="tag" data-act="jump" data-to="${t}">${t}</button>`).join('')}</nav>`;
-  const viewCare = () => jumpRow() + scheduleCard() + vetCard() + healthCard() + spotsCard() + docsCard() + insuranceCard() + rulesCard();
+  const viewCare = () => jumpRow() + scheduleCard() + vetCard() + healthCard() + spotsCard() + docsCard() + insuranceCard() + rulesCard() + recipesCard();
   function scheduleCard() {
     if (!hasSchedule()) {
       return `<section class="card"><h2>Care schedule</h2><p>Add the puppy's birthday and homecoming date in Settings (both are needed: every date counts from them). Vaccinations, worming, flea and tick, council registration and weigh-ins are then worked out from them.</p><button class="btn" data-act="tab" data-tab="more">Open Settings</button></section>`;
@@ -906,6 +925,7 @@
       if (S.profile.photoId === id) { delete S.profile.photoId; save('profile'); }
       closeSheet(); toast('Photo deleted'); render();
     } else if (a === 'sos') emergencySheet(b.dataset.id);
+    else if (a === 'recipe') recipeSheet(b.dataset.id);
     else if (a === 'jump') { const h = [...document.querySelectorAll('#main h2')].find((x) => x.textContent === b.dataset.to); if (h) h.closest('.card').scrollIntoView(); }
     else if (a === 'ins-edit') insuranceSheet();
     else if (a === 'cost-new') costSheet();

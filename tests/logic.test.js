@@ -516,3 +516,19 @@ test('after-hours vets: confirmed 24/7 clinic first, dialable numbers, limited h
   assert.match(L.ER_VETS[1].hours, /call first/);
   assert.match(L.ER_VETS[2].hours, /Closed weekdays in the day/);
 });
+
+// ---------- treat recipes ----------
+test('recipes are complete, and nothing toxic to dogs is in the ingredients', () => {
+  const bad = /onion|garlic|chive|leek|grape|raisin|sultana|currant|chocolate|cocoa|macadamia|avocado|mushroom|nutmeg|coffee|yeast|alcohol|salt\b/i;
+  assert.equal(new Set(L.RECIPES.map((r) => r.id)).size, L.RECIPES.length);
+  for (const r of L.RECIPES) {
+    assert.ok(r.title && r.items.length && r.steps.length && r.notes.length, r.id);
+    assert.match(r.meta, /\d+°C/);
+    assert.match(r.link[1], /^https:\/\//);
+    for (const i of [...r.items, ...r.steps]) assert.doesNotMatch(i, bad, r.title);
+    for (const i of r.items.filter((x) => /peanut butter|applesauce/i.test(x))) assert.match(i, /no xylitol/, r.title);
+    assert.ok(r.steps.some((s) => s.includes(r.meta.match(/\d+°C/)[0])), r.title + ': oven temperature differs');
+  }
+  for (const i of L.DINNER_EXTRAS.filter((x) => /chicken|sardines/i.test(x))) assert.match(i, /no bones/);
+  for (const t of L.TREAT_DONTS) assert.match(t, /^Don't /);
+});
