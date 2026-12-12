@@ -497,3 +497,26 @@ test('every rules section has an official link', () => {
     for (const [label, url] of r.links) assert.match(url, /^https:\/\/www\.(goldcoast\.qld|qld|business\.qld|rspcaqld)\.(gov|org)\.au\//, label);
   }
 });
+
+// ---------- expenses ----------
+test('parseMoney reads plain dollar amounts exactly and refuses the rest', () => {
+  for (const [t, c] of [['12', 1200], ['12.5', 1250], ['0.07', 7], ['$1,234.56', 123456], [' 19.99 ', 1999], ['1.15', 115], ['100000', 10000000]]) assert.equal(L.parseMoney(t), c, t);
+  for (const t of ['', '0', '-5', '1.234', '12,34', 'abc', '1e3', '5 dollars', '100000.01', '.5', '1.2.3']) assert.equal(L.parseMoney(t), null, t);
+});
+test('fmtMoney adds commas, cents and a minus sign', () => {
+  assert.deepEqual([7, 1250, 123456, 10000000, -5000, 0].map(L.fmtMoney), ['$0.07', '$12.50', '$1,234.56', '$100,000.00', '−$50.00', '$0.00']);
+});
+const cost = (date, cents, cat = 'vet', o = {}) => ({ id: date + cents, date, cents, cat, note: '', ...o });
+test('costTotals: month, last 12 months, all time, and money back', () => {
+  const t = L.costTotals([cost('2027-03-01', 10000), cost('2027-03-15', -4000), cost('2027-02-28', 10), cost('2027-01-05', 20, 'food'), cost('2026-03-15', 999, 'gear'), cost('2026-03-16', 500, 'gear'), cost('2027-03-20', 70, 'food')], '2027-03-15');
+  assert.equal(t.month, 6000);
+  assert.equal(t.year, 6000 + 10 + 20 + 500); // 15 Mar 2026 is just over 12 months ago; 20 Mar 2027 hasn't happened
+  assert.equal(t.all, 6000 + 10 + 20 + 500 + 999 + 70);
+  assert.deepEqual(t.cats, [{ cat: 'vet', cents: 6010 }, { cat: 'gear', cents: 500 }, { cat: 'food', cents: 20 }]);
+  assert.equal(L.costTotals(Array.from({ length: 10 }, () => cost('2027-03-01', 10)), '2027-03-15').all, 100);
+  assert.deepEqual(L.costTotals([], '2027-03-15'), { month: 0, year: 0, all: 0, cats: [] });
+});
+test('validCost rejects damaged records', () => {
+  assert.ok(L.validCost(cost('2027-03-01', -50)));
+  for (const bad of [null, cost('x', 1), cost('2027-03-01', 0), cost('2027-03-01', 1.5), cost('2027-03-01', '5'), cost('2027-03-01', 99999999), cost('2027-03-01', 5, 'toString'), cost('2027-03-01', 5, 'vet', { note: null })]) assert.equal(L.validCost(bad), false, JSON.stringify(bad));
+});

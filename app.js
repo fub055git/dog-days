@@ -8,8 +8,8 @@
   const P = 'dd_';
   function get(k, fallback) { try { const v = localStorage.getItem(P + k); return v == null ? fallback : JSON.parse(v); } catch (e) { return fallback; } }
   function set(k, v) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) { toast('Could not save: storage is full or blocked'); } }
-  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings', 'health', 'spots', 'asks', 'insurance'];
-  const ARRAY_KEYS = ['log', 'sessions', 'enabled', 'health', 'spots', 'asks'];
+  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings', 'health', 'spots', 'asks', 'insurance', 'costs'];
+  const ARRAY_KEYS = ['log', 'sessions', 'enabled', 'health', 'spots', 'asks', 'costs'];
 
   const S = {
     profile: get('profile', { breed: 'English Staffy' }),
@@ -26,6 +26,7 @@
     spots: get('spots', []),
     asks: get('asks', []),
     insurance: get('insurance', {}),
+    costs: get('costs', []),
     settings: get('settings', { surface: 'concrete', radius: 10, heatDay: 0 }),
   };
   const save = (k) => set(k, S[k]);
@@ -370,6 +371,33 @@
       <div class="form-row"><button class="btn" data-act="vet-share">Share</button><button class="btn ghost" data-act="vet-copy">Copy</button></div>
       <p class="tiny">Lump photos aren't in the text. Show them from Skin and lumps, or share them one at a time.</p>
       <button class="btn ghost" data-act="vet-log">Log this visit</button>`);
+  }
+
+  // ---------- expenses ----------
+  let showAllCosts = false;
+  function costsCard() {
+    const t = L.costTotals(S.costs, today());
+    const all = S.costs.slice().reverse().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)); // same day: newest entry first
+    const list = showAllCosts ? all : all.slice(0, 5);
+    const max = Math.max(...t.cats.map((c) => c.cents), 1);
+    return `<section class="card"><h2>Expenses</h2>
+      ${all.length ? `<div class="totals"><div><small>This month</small><b>${L.fmtMoney(t.month)}</b></div><div><small>Last 12 months</small><b>${L.fmtMoney(t.year)}</b></div></div>` : '<p class="muted">Log what your dog costs, and any insurance money you get back.</p>'}
+      <button class="btn" data-act="cost-new">Add expense</button>
+      ${t.cats.length ? `<h3>Last 12 months by type</h3>${t.cats.map((c) => `<div class="cost-cat"><span>${L.COSTS[c.cat]}</span><b>${L.fmtMoney(c.cents)}</b><i style="width:${Math.max(0, Math.round(100 * c.cents / max))}%"></i></div>`).join('')}` : ''}
+      ${list.length ? `<h3>Recent</h3>${list.map((e) => `<button class="row-btn" data-act="cost-open" data-id="${esc(e.id)}"><span>${esc(e.note || L.COSTS[e.cat].replace(/^\S+ /, ''))}<br><small>${esc(fmtDay(e.date))}${e.cents < 0 ? ' · money back' : ''}</small></span><b class="amt">${L.fmtMoney(e.cents)}</b></button>`).join('')}` : ''}
+      ${all.length > 5 ? `<button class="link" data-act="cost-all">${showAllCosts ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}
+      ${all.length ? `<p class="tiny">${L.fmtMoney(t.all)} since you started logging.</p>` : ''}</section>`;
+  }
+  function costSheet(id) {
+    const e = S.costs.find((x) => x.id === id);
+    sheet(`<h2>${e ? 'Expense' : 'Add expense'}</h2>
+      <div class="form-row"><label class="block">Amount<input id="co-amt" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${e ? (Math.abs(e.cents) / 100).toFixed(2) : ''}"></label>
+      <label class="block">Date<input id="co-date" type="date" value="${e ? e.date : today()}" max="${today()}"></label></div>
+      <label class="block">Type<select id="co-cat">${Object.entries(L.COSTS).map(([k, t]) => `<option value="${k}" ${e && e.cat === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="block">What for<input id="co-note" maxlength="100" value="${esc(e ? e.note : '')}" placeholder="optional"></label>
+      <label class="inline"><input id="co-back" type="checkbox" ${e && e.cents < 0 ? 'checked' : ''}> Money back (insurance claim)</label>
+      <button class="btn" data-act="cost-save" data-id="${esc(e ? e.id : '')}">Save</button>
+      ${e ? `<br><button class="link danger" data-act="cost-del" data-id="${esc(e.id)}">Delete</button>` : '<p class="tiny">To keep the receipt, add it to Documents on the Care tab.</p>'}`);
   }
 
   // ---------- insurance and local rules ----------
@@ -744,6 +772,7 @@
         <button class="btn" data-act="add-entry">Add</button></section>
       ${weights.length ? `<section class="card"><h2>Weight</h2>${weights.length > 1 ? weightChart(weights) : ''}<p class="muted">Latest ${weights[weights.length - 1].kg} kg on ${fmtDate(weights[weights.length - 1].t.slice(0, 10))}.</p></section>` : ''}
       ${toiletDays.some((x) => x.out || x.acc) ? `<section class="card"><h2>Toilet training</h2><div class="bars">${toiletDays.slice().reverse().map((x) => `<div><span class="b-out" style="height:${Math.min(60, x.out * 8)}px"></span><span class="b-acc" style="height:${Math.min(60, x.acc * 8)}px"></span><small>${x.d.slice(8)}</small></div>`).join('')}</div><p class="tiny"><i class="k-out"></i> outside · <i class="k-acc"></i> accidents</p></section>` : ''}
+      ${costsCard()}
       <section class="card"><h2>History</h2>${last7.length ? last7.map((d) => `<h3>${fmtDate(d)}</h3><ul class="entries">${days[d].map((e) => `<li><span>${fmtTime(e.t)}</span> ${TYPES[e.type] || e.type}${e.kg ? ` ${e.kg} kg` : ''}${e.note ? ` <small>${esc(e.note)}</small>` : ''}<button class="x" data-act="del" data-id="${e.id}" aria-label="Delete">×</button></li>`).join('')}</ul>`).join('') : '<p class="muted">Nothing logged yet.</p>'}</section>`;
   }
 
@@ -925,6 +954,21 @@
     } else if (a === 'sos') emergencySheet(b.dataset.id);
     else if (a === 'jump') { const h = [...document.querySelectorAll('#main h2')].find((x) => x.textContent === b.dataset.to); if (h) h.closest('.card').scrollIntoView(); }
     else if (a === 'ins-edit') insuranceSheet();
+    else if (a === 'cost-new') costSheet();
+    else if (a === 'cost-open') costSheet(b.dataset.id);
+    else if (a === 'cost-all') { showAllCosts = !showAllCosts; render(); }
+    else if (a === 'cost-save') {
+      const cents = L.parseMoney($('#co-amt').value), date = $('#co-date').value;
+      if (!cents) return toast('Enter an amount like 45 or 45.50');
+      if (!date || date > today()) return toast('Pick a date up to today');
+      const e = { id: b.dataset.id || newId(), date, cents: $('#co-back').checked ? -cents : cents, cat: $('#co-cat').value, note: $('#co-note').value.trim() };
+      const i = S.costs.findIndex((x) => x.id === e.id);
+      if (i >= 0) S.costs[i] = e; else S.costs.push(e);
+      save('costs'); closeSheet(); toast('Saved'); render();
+    } else if (a === 'cost-del') {
+      if (!confirm('Delete this expense?')) return;
+      S.costs = S.costs.filter((e) => e.id !== b.dataset.id); save('costs'); closeSheet(); toast('Deleted'); render();
+    }
     else if (a === 'ins-save') {
       const ins = {};
       for (const k of ['insurer', 'policy', 'phone', 'start', 'renews', 'note']) { const v = $(`#in-${k}`).value.trim(); if (v) ins[k] = v; }
@@ -1070,6 +1114,7 @@
         if (d.spots && !d.spots.every(L.validSpot)) throw new Error('damaged: skin and lumps');
         if (d.asks && !d.asks.every(L.validAsk)) throw new Error('damaged: vet questions');
         if ('insurance' in d && !L.validInsurance(d.insurance)) throw new Error('damaged: insurance');
+        if (d.costs && !d.costs.every(L.validCost)) throw new Error('damaged: expenses');
         // Backups made before documents existed have no `docs`; those leave this phone's documents alone.
         if ('docs' in d && !(Array.isArray(d.docs) && d.docs.every(L.validDoc))) throw new Error('damaged: documents');
         await docsLoaded;

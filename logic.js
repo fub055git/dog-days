@@ -502,6 +502,32 @@
     return health.filter((e) => e.type === 'med' && e.date <= today && (!e.until || e.until >= today));
   }
 
+  // ---------- expenses ----------
+  // { id, date, cents, cat, note }. Whole cents, so totals never drift; money back (an insurance claim) is negative.
+  const COSTS = { vet: '🩺 Vet', meds: '💊 Medicine and ticks', food: '🥣 Food and treats', insurance: '🛡️ Insurance', gear: '🦮 Gear and toys', training: '🎯 Training', care: '🏠 Grooming and sitting', council: '🏛️ Council', buy: '🐶 Buying or adopting', other: '📋 Other' };
+  const MAX_CENTS = 10000000; // $100,000: catches a missed decimal point
+  // '$1,234.5' → 123450; null if it isn't a plain amount above zero.
+  function parseMoney(text) {
+    const t = String(text).trim().replace(/^\$\s*/, '');
+    if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,2})?$/.test(t)) return null;
+    const [d, c = ''] = t.replace(/,/g, '').split('.');
+    const cents = Number(d) * 100 + Number(c.padEnd(2, '0'));
+    return cents > 0 && cents <= MAX_CENTS ? cents : null;
+  }
+  const fmtMoney = (cents) => `${cents < 0 ? '−' : ''}$${Math.floor(Math.abs(cents) / 100).toString().replace(/\B(?=(\d{3})+$)/g, ',')}.${String(Math.abs(cents) % 100).padStart(2, '0')}`;
+  function validCost(e) {
+    return !!e && isStr(e.id) && !!e.id && isDay(e.date) && Number.isInteger(e.cents) && e.cents !== 0 && Math.abs(e.cents) <= MAX_CENTS
+      && Object.hasOwn(COSTS, e.cat) && isStr(e.note);
+  }
+  // Net totals for this calendar month, the last 12 months (with a split by category) and all time.
+  function costTotals(list, today) {
+    const sum = (l) => l.reduce((n, e) => n + e.cents, 0);
+    const from = addDays(addMonths(today, -12), 1);
+    const year = list.filter((e) => e.date >= from && e.date <= today);
+    const cats = Object.keys(COSTS).map((cat) => ({ cat, cents: sum(year.filter((e) => e.cat === cat)) })).filter((c) => c.cents !== 0).sort((a, b) => b.cents - a.cents);
+    return { month: sum(list.filter((e) => e.date.slice(0, 7) === today.slice(0, 7) && e.date <= today)), year: sum(year), all: sum(list), cats };
+  }
+
   // ---------- insurance ----------
   // { insurer, policy, phone, start: day, illDays, kneeMonths, renews: day, note }; every part is optional.
   // Waiting periods differ by policy, so they are typed in, never assumed.
@@ -699,6 +725,7 @@
   const fmtSize = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
   root.DogLogic = {
+    COSTS, parseMoney, fmtMoney, validCost, costTotals,
     validInsurance, nextRenewal, insuranceWaits, insuranceEvents, RULES,
     SPOT_PHOTO, SPOT_SOONER, validSpot, spotChecks, spotInfo, VET_ASKS, validAsk, vetSheet,
     EMERGENCY, TICK_SPOTS, tickCheck,

@@ -227,3 +227,12 @@ details.rules summary { padding: 12px 0; font-size: 19px; font-weight: 600; colo
 .rules ul { margin: 0; padding-left: 24px; }
 .rules li { margin: 6px 0; }
 .rules a { color: var(--accent); display: inline-block; padding: 6px 0; }
+
+/* expenses */
+.totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.totals div { background: var(--soft); border-radius: 16px; padding: 10px 12px; min-width: 0; }
+.totals small { display: block; color: var(--muted); font-size: 15px; }
+.totals b { font-size: 22px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cost-cat { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 6px 0; font-size: 18px; }
+.cost-cat b, .amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cost-cat i { grid-column: 1 / 3; height: 6px; border-radius: 99px; background: var(--accent); }
