@@ -312,3 +312,94 @@ test('sortPhotos: newest date first, then most recently added', () => {
   const s = L.sortPhotos([{ id: 'a', date: '2026-12-01', added: 1 }, { id: 'b', date: '2026-12-05', added: 2 }, { id: 'c', date: '2026-12-01', added: 3 }]);
   assert.deepEqual(s.map((p) => p.id), ['b', 'c', 'a']);
 });
+
+// ---------- health log and documents ----------
+const entry = (o = {}) => ({ id: 'h1', type: 'vet', date: '2027-01-10', title: 'Check-up', note: '', ...o });
+test('validHealth accepts good entries and rejects damaged ones', () => {
+  assert.ok(L.validHealth(entry()));
+  assert.ok(L.validHealth(entry({ type: 'med', until: '2027-01-10' })));
+  for (const bad of [null, entry({ id: 5 }), entry({ type: 'nope' }), entry({ type: 'toString' }), entry({ date: '2027-02-31' }), entry({ date: '2027-99-99' }),
+    entry({ title: ' ' }), entry({ note: undefined }), entry({ type: 'med', until: '2027-01-09' }), entry({ until: '2027-01-20' })]) {
+    assert.equal(L.validHealth(bad), false, JSON.stringify(bad));
+  }
+});
+
+test('healthTimeline merges care items that were ticked off, newest first', () => {
+  const t = L.healthTimeline([entry(), entry({ id: 'h2', date: '2027-03-01', title: 'Limp' })], { worm: ['2027-01-20', '2027-02-03'], unknown: ['2027-01-01'] });
+  assert.deepEqual(t.map((e) => e.title), ['Limp', 'Intestinal wormer', 'Intestinal wormer', 'Check-up']);
+  assert.deepEqual(t.map((e) => !!e.care), [false, true, true, false]);
+});
+
+test('every care schedule item that can be ticked off has a history title', () => {
+  const ids = new Set();
+  const done = {};
+  for (let i = 0; i < 6; i++) {
+    for (const it of L.careSchedule({ birthday: '2026-11-01', homeDate: '2026-12-27' }, done, '2027-06-01')) {
+      if (it.id === 'weigh') continue;
+      ids.add(it.id); done[it.id] ||= ['2027-03-01'];
+    }
+  }
+  assert.ok(ids.has('annual'));
+  for (const id of ids) assert.ok(L.CARE_TITLES[id], id);
+});
+
+test('currentMeds: started, and not past the last day', () => {
+  const m = (id, date, until) => entry({ id, type: 'med', date, ...(until ? { until } : {}) });
+  const list = [m('ongoing', '2027-01-01'), m('lastday', '2027-01-01', '2027-01-10'), m('over', '2027-01-01', '2027-01-09'), m('future', '2027-01-11'), entry({ id: 'vet' })];
+  assert.deepEqual(L.currentMeds(list, '2027-01-10').map((e) => e.id), ['ongoing', 'lastday']);
+});
+
+test('docFileType goes by the bytes for PDFs and refuses anything else that is not an image', () => {
+  const b = (s) => [...Buffer.from(s)];
+  assert.equal(L.docFileType('', b('%PDF-1.7')), 'pdf');
+  assert.equal(L.docFileType('image/png', [0x89, 0x50]), 'image');
+  assert.equal(L.docFileType('application/pdf', b('<html>')), null);
+  assert.equal(L.docFileType('text/html', b('<html>')), null);
+  assert.equal(L.docFileType('', []), null);
+});
+
+const doc = (o = {}) => ({ id: 'd1', kind: 'Insurance', title: 'Policy', date: '2027-01-10', note: '', added: 1, healthId: null, type: 'application/pdf', data: Buffer.from('%PDF-1.7 hello').toString('base64'), ...o });
+test('validDoc: a backup cannot smuggle in a web page or broken data', () => {
+  assert.ok(L.validDoc(doc()));
+  assert.ok(L.validDoc(doc({ type: 'image/jpeg', data: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]).toString('base64') })));
+  const html = Buffer.from('<script>alert(1)</script>').toString('base64');
+  for (const bad of [null, doc({ type: 'text/html', data: html }), doc({ data: html }), doc({ type: 'image/svg+xml' }), doc({ type: 'constructor' }), doc({ data: 'JVBERi!!' }), doc({ data: 'JVBERi0' }),
+    doc({ data: '' }), doc({ kind: 'Nope' }), doc({ title: '' }), doc({ date: 'x' }), doc({ added: 'x' }), doc({ healthId: 3 })]) {
+    assert.equal(L.validDoc(bad), false, JSON.stringify(bad));
+  }
+});
+
+test('fileName is safe for a phone file system', () => {
+  assert.equal(L.fileName(doc({ title: 'C5: shot/2 "Dr O\'Neil"' })), 'C5 shot 2 Dr O Neil 2027-01-10.pdf');
+  assert.equal(L.fileName(doc({ title: '../..', type: 'image/jpeg' })), '2027-01-10.jpg');
+});
+
+// ---------- emergency guide and tick check ----------
+test('every emergency card is complete and sends you to the vet', () => {
+  assert.deepEqual(L.EMERGENCY.map((e) => e.id), ['tick', 'snake', 'heat', 'toad', 'poison']);
+  for (const e of L.EMERGENCY) {
+    assert.ok(e.title && e.icon && e.src, e.id);
+    assert.ok(e.signs.length >= 3 && e.steps.length >= 3 && e.dont.length >= 1, e.id);
+    assert.ok(e.steps.some((t) => /vet/i.test(t)), `${e.id}: no vet step`);
+    for (const t of e.dont) assert.match(t, /^Don't /, `${e.id}: ${t}`);
+  }
+});
+
+test('emergency cards keep the safety-critical lines', () => {
+  const card = (id) => L.EMERGENCY.find((e) => e.id === id);
+  const has = (id, part, re) => assert.ok(card(id)[part].some((t) => re.test(t)), `${id} ${part} ${re}`);
+  has('heat', 'dont', /ice-cold/); has('heat', 'steps', /even if they seem better/);
+  has('snake', 'dont', /tourniquet/); has('snake', 'dont', /wash/);
+  has('tick', 'steps', /no food, water/);
+  has('toad', 'dont', /hose/); assert.match(card('toad').steps[0], /seizure or unconscious.*straight to an emergency vet/i);
+  has('poison', 'steps', /even if they look well/);
+});
+
+test('tickCheck counts calendar days since the last check', () => {
+  const log = [{ type: 'tick', t: '2027-01-08T23:50' }, { type: 'wee', t: '2027-01-10T08:00' }, { type: 'tick', t: '2027-01-05T08:00' }];
+  assert.equal(L.tickCheck(log, '2027-01-08').days, 0);
+  assert.equal(L.tickCheck(log, '2027-01-09').days, 1);
+  assert.equal(L.tickCheck(log, '2027-01-12').days, 4);
+  assert.equal(L.tickCheck([{ type: 'wee', t: '2027-01-10T08:00' }], '2027-01-10').days, null);
+  assert.equal(L.tickCheck([{ type: 'tick', t: '2027-01-11T08:00' }], '2027-01-10').days, null); // future entry ignored
+});

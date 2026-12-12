@@ -4,8 +4,8 @@
   "description": "Puppy training, care schedule and Gold Coast walk weather",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#faf6f1",
-  "theme_color": "#c2662d",
+  "background_color": "#eef6f5",
+  "theme_color": "#0f6e72",
   "orientation": "portrait",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },

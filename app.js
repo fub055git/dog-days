@@ -8,8 +8,8 @@
   const P = 'dd_';
   function get(k, fallback) { try { const v = localStorage.getItem(P + k); return v == null ? fallback : JSON.parse(v); } catch (e) { return fallback; } }
   function set(k, v) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) { toast('Could not save: storage is full or blocked'); } }
-  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings'];
-  const ARRAY_KEYS = ['log', 'sessions', 'enabled'];
+  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings', 'health'];
+  const ARRAY_KEYS = ['log', 'sessions', 'enabled', 'health'];
 
   const S = {
     profile: get('profile', { breed: 'English Staffy' }),
@@ -22,6 +22,7 @@
     social: get('social', {}),
     ready: get('ready', {}),
     notes: get('notes', {}),
+    health: get('health', []),
     settings: get('settings', { surface: 'concrete', radius: 10, heatDay: 0 }),
   };
   const save = (k) => set(k, S[k]);
@@ -32,6 +33,7 @@
   const localStamp = (d = new Date()) => `${localISO(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const today = () => localISO();
   const fmtDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); };
+  const fmtDay = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }); };
   const fmtHour = (h) => (h === 0 || h === 24 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
   const fmtTime = (stamp) => { const [h, m] = stamp.slice(11, 16).split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'am' : 'pm'}`; };
   const relDays = (iso) => { const n = L.diffDays(today(), iso); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n < 0 ? `${-n} days ago` : `in ${n} days`; };
@@ -53,7 +55,7 @@
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
     clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2200);
   }
-  function sheet(html) { $('#sheet-body').innerHTML = html; $('#sheet').classList.add('open'); const f = $('#sheet-body input, #sheet-body select'); if (f) f.focus(); }
+  function sheet(html) { $('#sheet-body').innerHTML = html; $('#sheet').classList.add('open'); $('#toast').classList.remove('show'); $('.sheet-panel').scrollTop = 0; const f = $('#sheet-body input, #sheet-body select'); if (f) f.focus(); }
   function closeSheet() {
     $('#sheet').classList.remove('open');
     if (fullURL) { URL.revokeObjectURL(fullURL); fullURL = null; }
@@ -62,26 +64,29 @@
   // ---------- photos (IndexedDB: photos are too big for localStorage) ----------
   // Record: { id, date 'YYYY-MM-DD', note, added (ms), full: Blob (≤1600 px JPEG), thumb: Blob (≤360 px) }.
   // Not in the backup file: the originals stay in the camera roll.
-  const PhotoDB = (() => {
+  const makeDB = (name, store) => {
     let dbp = null;
     const open = () => (dbp ||= new Promise((res, rej) => {
-      const r = indexedDB.open('dog-days', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id' });
+      const r = indexedDB.open(name, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(store, { keyPath: 'id' });
       r.onsuccess = () => res(r.result);
       r.onerror = () => { dbp = null; rej(r.error); };
     }));
     const run = async (mode, fn) => {
       const db = await open();
       return new Promise((res, rej) => {
-        const t = db.transaction('photos', mode);
-        const req = fn(t.objectStore('photos'));
+        const t = db.transaction(store, mode);
+        const req = fn(t.objectStore(store));
         t.oncomplete = () => res(req && req.result);
         t.onerror = () => rej(t.error);
         t.onabort = () => rej(t.error || new Error('storage aborted'));
       });
     };
-    return { all: () => run('readonly', (s) => s.getAll()), put: (o) => run('readwrite', (s) => s.put(o)), del: (id) => run('readwrite', (s) => s.delete(id)) };
-  })();
+    return { all: () => run('readonly', (s) => s.getAll()), put: (o) => run('readwrite', (s) => s.put(o)), del: (id) => run('readwrite', (s) => s.delete(id)),
+      // One transaction: either every record is swapped or none is.
+      replaceAll: (list) => run('readwrite', (s) => { s.clear(); list.forEach((o) => s.put(o)); }) };
+  };
+  const PhotoDB = makeDB('dog-days', 'photos');
   let photos = [];            // records, loaded once at start
   const thumbURLs = new Map(); // id → object URL of the thumbnail
   let fullURL = null;          // object URL of the photo open in the sheet
@@ -104,7 +109,9 @@
   function scaled(img, max, quality) {
     const { w, h } = L.fitSize(img.naturalWidth, img.naturalHeight, max);
     const c = document.createElement('canvas'); c.width = w; c.height = h;
-    c.getContext('2d').drawImage(img, 0, 0, w, h);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); // JPEG has no transparency: without this, see-through areas go black
+    g.drawImage(img, 0, 0, w, h);
     return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('could not shrink the photo'))), 'image/jpeg', quality));
   }
   async function addPhotoFile(file) {
@@ -145,6 +152,135 @@
       <button class="link danger" data-act="photo-del" data-id="${p.id}">Delete photo</button>`);
   }
 
+  // ---------- documents (own IndexedDB database, so the photo database never needs upgrading) ----------
+  // Record: { id, kind, title, date, note, healthId, added (ms), type: 'application/pdf' | 'image/jpeg', blob }.
+  // Unlike photos these ARE in the backup file: the app may hold the only copy.
+  const DocDB = makeDB('dog-days-docs', 'docs');
+  let docs = [];
+  let docsState = 'loading'; // 'loading' | 'ready' | 'failed'. A backup only includes documents when 'ready'.
+  const docsLoaded = DocDB.all().then((list) => { docs = list || []; docsState = 'ready'; }).catch(() => { docsState = 'failed'; });
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  async function addDocFile(file, healthId) {
+    const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+    const kind = L.docFileType(file.type, head);
+    if (!kind) throw new Error('only photos and PDFs can be added');
+    let blob, date = today();
+    if (kind === 'pdf') {
+      if (file.size > L.DOC_MAX) throw new Error(`PDF is over ${L.fmtSize(L.DOC_MAX)}`);
+      // Copy the bytes in, so the record doesn't depend on the picked file staying where it is.
+      blob = new Blob([await file.arrayBuffer()], { type: 'application/pdf' });
+    } else {
+      date = L.exifDate(await file.slice(0, 256 * 1024).arrayBuffer()) || date;
+      const { img, url } = await loadImage(file);
+      try { blob = await scaled(img, 2200, 0.85); } finally { URL.revokeObjectURL(url); } // bigger than photos so small print stays readable
+    }
+    const h = S.health.find((e) => e.id === healthId);
+    const title = h ? h.title : (kind === 'pdf' && file.name.replace(/\.[^.]+$/, '').trim()) || 'Document';
+    const rec = { id: newId(), kind: h && h.type === 'vet' ? 'Vet record' : 'Other', title, date: h ? h.date : date, note: '', healthId: h ? h.id : null, added: Date.now(), type: blob.type, blob };
+    await DocDB.put(rec);
+    docs.push(rec);
+    return rec;
+  }
+  async function addDocs(files, healthId) {
+    await docsLoaded;
+    if (docsState !== 'ready') return toast('Document storage is not available in this browser');
+    let last = null, ok = 0;
+    const failed = [];
+    for (const f of files) {
+      try { last = await addDocFile(f, healthId); ok++; } catch (e) { failed.push(`${f.name || 'file'}: ${e && e.name === 'QuotaExceededError' ? 'storage is full' : e.message}`); }
+    }
+    if (ok && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    render();
+    if (healthId) healthSheet(healthId, healthForm()); // keep anything typed but not saved yet
+    else if (ok === 1) openDoc(last.id);
+    toast(failed.length ? `Added ${ok}. Couldn't add ${failed.join('; ')}` : ok === 1 ? 'Document added' : `Added ${ok} documents`);
+  }
+  const docRow = (d) => `<button class="row-btn" data-act="doc-open" data-id="${esc(d.id)}"><span>${d.type === 'application/pdf' ? '📄' : '🖼️'} ${esc(d.title)}<br><small>${esc(d.kind)} · ${esc(fmtDay(d.date))}</small></span></button>`;
+  const byDate = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.added - a.added);
+
+  function openDoc(id) {
+    const d = docs.find((x) => x.id === id); if (!d) return;
+    if (fullURL) URL.revokeObjectURL(fullURL);
+    fullURL = URL.createObjectURL(d.blob);
+    const isPdf = d.type === 'application/pdf';
+    const linkable = S.health.slice().sort((a, b) => (a.date < b.date ? 1 : -1));
+    sheet(`<h2>${esc(d.title)}</h2>
+      ${isPdf ? '' : `<img class="photo-full" src="${fullURL}" alt="${esc(d.title)}">`}
+      <div class="form-row"><a class="btn" href="${fullURL}" target="_blank" rel="noopener">${isPdf ? 'Open PDF' : 'Full size'}</a>
+      <button class="btn ghost" data-act="doc-share" data-id="${esc(d.id)}">Share or save a copy</button></div>
+      <p class="tiny">${isPdf ? 'PDF' : 'Photo'}, ${L.fmtSize(d.blob.size)}</p>
+      <label class="block">Type<select id="doc-kind">${L.DOC_KINDS.map((k) => `<option ${k === d.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+      <div class="form-row"><label class="block">Name<input id="doc-title" value="${esc(d.title)}" maxlength="100"></label>
+      <label class="block">Date on it<input id="doc-date" type="date" value="${d.date}"></label></div>
+      <label class="block">Belongs to<select id="doc-health"><option value="">Nothing in the health log</option>${linkable.map((h) => `<option value="${esc(h.id)}" ${h.id === d.healthId ? 'selected' : ''}>${esc(h.title)} (${esc(fmtDay(h.date))})</option>`).join('')}</select></label>
+      <label class="block">Note<input id="doc-note" value="${esc(d.note)}" placeholder="Policy number, renewal date…"></label>
+      <button class="btn" data-act="doc-save" data-id="${esc(d.id)}">Save</button><br>
+      <button class="link danger" data-act="doc-del" data-id="${esc(d.id)}">Delete document</button>`);
+  }
+
+  async function shareDoc(d) {
+    const file = new File([d.blob], L.fileName(d), { type: d.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') downloadBlob(file.name, d.blob); }
+    } else downloadBlob(file.name, d.blob);
+  }
+
+  const toBase64 = (blob) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.slice(r.result.indexOf(',') + 1));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+  const fromBase64 = (b64, type) => new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type });
+
+  // ---------- health log ----------
+  const healthForm = () => ($('#h-title') ? { type: $('#h-type').value, date: $('#h-date').value, title: $('#h-title').value.trim(), note: $('#h-note').value.trim(), until: $('#h-until').value } : null);
+  function healthSheet(id, draft) {
+    const e = S.health.find((x) => x.id === id);
+    const v = draft || e || { type: 'vet', date: today(), title: '', note: '' };
+    const mine = e ? docs.filter((d) => d.healthId === e.id).sort(byDate) : [];
+    sheet(`<h2>${e ? 'Health entry' : 'Add to health log'}</h2>
+      <div class="form-row"><label class="block">Type<select id="h-type">${Object.entries(L.HEALTH_TYPES).map(([k, t]) => `<option value="${k}" ${k === v.type ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="block"><span id="h-date-label">${v.type === 'med' ? 'First day' : 'Date'}</span><input id="h-date" type="date" value="${v.date}" max="${today()}"></label></div>
+      <label class="block">What<input id="h-title" value="${esc(v.title)}" maxlength="100" placeholder="Check-up, itchy paws, antibiotic…"></label>
+      <label class="block" id="h-until-row" ${v.type === 'med' ? '' : 'hidden'}>Last day (blank if ongoing)<input id="h-until" type="date" value="${v.until || ''}"></label>
+      <label class="block">Details<textarea id="h-note" rows="4" placeholder="What the vet said, the dose on the label, what you noticed…">${esc(v.note)}</textarea></label>
+      <button class="btn" data-act="health-save" data-id="${esc(e ? e.id : '')}">Save</button>
+      ${e ? `<h3>Documents</h3>${mine.map(docRow).join('')}
+        <label class="btn ghost">Attach a photo or PDF<input id="doc-input" data-health="${esc(e.id)}" type="file" accept="image/*,application/pdf" multiple hidden></label><br>
+        <button class="link danger" data-act="health-del" data-id="${esc(e.id)}">Delete entry</button>`
+        : '<p class="tiny">Once it is saved, tap the entry to attach photos or PDFs.</p>'}`);
+  }
+
+  let showAllHealth = false;
+  function healthCard() {
+    const all = L.healthTimeline(S.health, S.done);
+    const list = showAllHealth ? all : all.slice(0, 10);
+    const meds = L.currentMeds(S.health, today());
+    const row = (e) => {
+      if (e.care) return `<div class="h-care">✅ ${esc(e.title)}<br><small>${esc(fmtDay(e.date))} · from the care schedule</small></div>`;
+      const n = docs.filter((d) => d.healthId === e.id).length;
+      const when = fmtDay(e.date) + (e.type === 'med' ? (e.until ? ` to ${fmtDay(e.until)}` : ', ongoing') : '');
+      return `<button class="row-btn" data-act="health-open" data-id="${esc(e.id)}"><span>${L.HEALTH_TYPES[e.type].split(' ')[0]} ${esc(e.title)}<br><small>${esc(when)}${e.note ? ` · ${esc(e.note.length > 60 ? e.note.slice(0, 60) + '…' : e.note)}` : ''}</small></span>${n ? `<span class="chip">📎 ${n}</span>` : ''}</button>`;
+    };
+    return `<section class="card"><h2>Health log</h2>
+      ${meds.length ? `<p>On now: <b>${meds.map((m) => esc(m.title)).join(', ')}</b></p>` : ''}
+      <button class="btn" data-act="health-new">Add entry</button>
+      ${list.length ? list.map(row).join('') : '<p class="muted">Vet visits, medicines and symptoms go here. Anything you mark done in the care schedule shows up too.</p>'}
+      ${all.length > 10 ? `<button class="link" data-act="health-all">${showAllHealth ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}</section>`;
+  }
+
+  function docsCard() {
+    const groups = L.DOC_KINDS.map((k) => [k, docs.filter((d) => d.kind === k).sort(byDate)]).filter(([, l]) => l.length);
+    const body = docsState === 'failed' ? '<p class="warn">This browser is blocking document storage, so documents can\'t be shown or added.</p>'
+      : groups.length ? groups.map(([k, l]) => `<h3>${k}</h3>${l.map(docRow).join('')}`).join('')
+        : '<p class="muted">Keep certificates, insurance, registration and receipts here as photos or PDFs.</p>';
+    return `<section class="card"><h2>Documents</h2>
+      ${docsState === 'failed' ? '' : '<label class="btn">Add a photo or PDF<input id="doc-input" type="file" accept="image/*,application/pdf" multiple hidden></label>'}
+      ${body}<p class="tiny">Stored only on this phone, and included when you save a backup in Settings. Keep the originals of anything important.</p></section>`;
+  }
+
   function header() {
     const p = S.profile;
     const sub = dogHome() ? L.ageText(p.birthday, today()) : p.homeDate ? `Comes home ${relDays(p.homeDate)}` : 'Getting ready';
@@ -169,6 +305,7 @@
     if (!dogHome()) out.push(readyCard());
     else {
       out.push(quickLogCard());
+      out.push(tickCard());
       const due = schedule().filter((i) => ['overdue', 'due', 'soon'].includes(i.status)).slice(0, 4);
       if (due.length) out.push(`<section class="card"><h2>Care coming up</h2>${due.map(careRow).join('')}<button class="link" data-act="tab" data-tab="care">Full schedule</button></section>`);
       out.push(trainingCard());
@@ -215,6 +352,40 @@
         <button data-act="q" data-type="accident"><b>🧻</b>Accident</button>
         <button data-act="weigh"><b>⚖️</b>Weight</button>
       </div>${toilet}</section>`;
+  }
+
+  function tickCard() {
+    const c = L.tickCheck(S.log, today());
+    const done = c.days === 0;
+    const when = done ? `Done at ${fmtTime(c.last)}` : c.days == null ? 'Not logged yet' : c.days === 1 ? 'Last done yesterday' : `Last done ${c.days} days ago`;
+    return `<section class="card"><h2>Daily tick check</h2>
+      <p class="${c.days > 1 ? 'warn' : 'muted'}">${done ? '✅ ' : ''}${when}</p>
+      ${done ? '' : '<button class="btn" data-act="q" data-type="tick">All clear</button> '}<button class="btn ghost" data-act="sos" data-id="tick">Found a tick</button>
+      <details class="why tick-how"><summary>Where to feel</summary><ul>${L.TICK_SPOTS.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      <p class="tiny">Use your fingertips against the skin, all over. Do it even when their tick treatment is up to date.</p></details></section>`;
+  }
+
+  // ---------- emergency ----------
+  const callLink = (icon, label, name, phone) => `<a class="call" href="tel:${esc(phone.replace(/\s/g, ''))}">${icon} ${label} ${esc(name || '')} ${esc(phone)}</a>`;
+  function emergencyCalls() {
+    const p = S.profile;
+    return `${p.vetPhone ? callLink('📞', 'Vet:', p.vetName, p.vetPhone) : ''}${p.emPhone ? callLink('🚑', '24-hour vet:', p.emName, p.emPhone) : ''}
+      ${p.vetPhone && p.emPhone ? '' : `<p class="tiny">Add your ${[p.vetPhone ? '' : 'vet', p.emPhone ? '' : 'nearest 24-hour vet'].filter(Boolean).join(' and ')} in Settings, so the number is here when you need it.</p>`}`;
+  }
+  const poisonsCall = () => `${callLink('☠️', 'Animal Poisons Helpline', '', '1300 869 738')}
+      <p class="tiny">Open 24/7. Consultations from $79 (checked Dec 2026).</p>`;
+  const emergencyList = () => L.EMERGENCY.map((e) => `<button class="row-btn" data-act="sos" data-id="${e.id}"><span>${e.icon} <b>${esc(e.title)}</b></span></button>`).join('');
+  function emergencySheet(id) {
+    const e = L.EMERGENCY.find((x) => x.id === id);
+    if (!e) return sheet(`<h2>Emergency</h2>${emergencyCalls()}${poisonsCall()}<h3>What's happened?</h3>${emergencyList()}`);
+    const ul = (tag, list) => `<${tag}>${list.map((t) => `<li>${esc(t)}</li>`).join('')}</${tag}>`;
+    sheet(`<h2>${e.icon} ${esc(e.title)}</h2>${emergencyCalls()}${e.id === 'poison' ? poisonsCall() : ''}
+      <h3>Do this</h3>${ul('ol', e.steps)}
+      <ul class="dont">${e.dont.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      <h3>Signs</h3>${ul('ul', e.signs)}
+      ${e.list ? `<p>${esc(e.list)}</p>` : ''}
+      <p class="tiny">First aid while you get to a vet, not instead of one. Sources: ${esc(e.src)}. Checked Dec 2026.</p>
+      <button class="link" data-act="sos">All emergencies</button>`);
   }
 
   function trainingCard() {
@@ -400,7 +571,8 @@
       ${i.status !== 'done' ? `<button class="btn sm" data-act="${i.id === 'weigh' ? 'weigh' : 'done'}" data-id="${i.id}">${i.id === 'weigh' ? 'Weigh' : 'Done'}</button>` : ''}</div>`;
   }
 
-  function viewCare() {
+  const viewCare = () => scheduleCard() + healthCard() + docsCard();
+  function scheduleCard() {
     if (!hasSchedule()) {
       return `<section class="card"><h2>Care schedule</h2><p>Add the puppy's birthday and homecoming date in Settings (both are needed: every date counts from them). Vaccinations, worming, flea and tick, council registration and weigh-ins are then worked out from them.</p><button class="btn" data-act="tab" data-tab="more">Open Settings</button></section>`;
     }
@@ -413,7 +585,7 @@
   }
 
   // ---------- Log ----------
-  const TYPES = { feed: '🍽 Fed', walk: '🦮 Walk', wee: '💧 Wee', poo: '💩 Poo', accident: '🧻 Accident', weight: '⚖️ Weight', note: '📝 Note' };
+  const TYPES = { feed: '🍽 Fed', walk: '🦮 Walk', wee: '💧 Wee', poo: '💩 Poo', accident: '🧻 Accident', weight: '⚖️ Weight', note: '📝 Note', tick: '🕷️ Tick check' };
   function viewLog() {
     const weights = S.log.filter((e) => e.type === 'weight').sort((a, b) => (a.t < b.t ? -1 : 1));
     const days = {};
@@ -462,10 +634,8 @@
     const pic = profilePhoto();
     const em = `<section class="card emergency"><h2>Emergency</h2>
       ${pic ? `<img class="em-photo" src="${pic}" alt="${esc(p.name || 'Your dog')}">` : ''}
-      ${p.vetPhone ? `<a class="call" href="tel:${esc(p.vetPhone.replace(/\s/g, ''))}">📞 Vet: ${esc(p.vetName || '')} ${esc(p.vetPhone)}</a>` : '<p class="muted">Add your vet below.</p>'}
-      ${p.emPhone ? `<a class="call" href="tel:${esc(p.emPhone.replace(/\s/g, ''))}">🚑 24-hour vet: ${esc(p.emName || '')} ${esc(p.emPhone)}</a>` : '<p class="muted">Add the nearest 24-hour emergency vet below.</p>'}
-      <a class="call" href="tel:1300869738">☠️ Animal Poisons Helpline 1300 869 738</a>
-      <p class="tiny">The helpline's hours and fees vary; in an emergency, go straight to the vet. Paralysis tick signs: wobbly back legs, changed bark, retching, laboured breathing.</p>
+      ${emergencyCalls()}${poisonsCall()}
+      <button class="btn" data-act="sos">First-aid guide</button>
       ${p.chip ? `<p>Microchip: <b>${esc(p.chip)}</b></p>` : ''}</section>`;
     const ready = `<section class="card" id="ready"><h2>Getting-ready checklist</h2>${L.READY.map((g) => `<h3>${g.group}</h3>${g.items.map((i) => `<label class="check"><input type="checkbox" data-act="ready" data-item="${esc(i.t)}" ${S.ready[i.t] ? 'checked' : ''}><span><b>${esc(i.t)}</b><br><small>${esc(i.d)}</small></span></label>`).join('')}`).join('')}</section>`;
     const profile = `<section class="card"><h2>Your dog</h2>
@@ -494,7 +664,7 @@
     </section>`;
     const sitterCard = `<section class="card"><h2>Sitter sheet</h2><pre class="sitter">${esc(sitter)}</pre>
       <div class="form-row"><button class="btn" data-act="share">Share</button><button class="btn ghost" data-act="copy">Copy</button></div></section>`;
-    const backup = `<section class="card"><h2>Backup</h2><p class="muted">Everything is stored only on this phone. Save a backup file now and then.</p>
+    const backup = `<section class="card"><h2>Backup</h2><p class="muted">Everything is stored only on this phone. Save a backup file now and then. It includes your documents, but not the photo diary, and it isn't password protected, so keep it somewhere private.</p>
       <div class="form-row"><button class="btn" data-act="export">Save backup</button><label class="btn ghost">Restore<input type="file" accept="application/json" id="import" hidden></label></div></section>`;
     const about = `<section class="card"><h2>Sources</h2><ul class="tiny src">
       <li>Council registration: City of Gold Coast, register your dog (12 weeks + 14 days; renew by 31 Aug)</li>
@@ -504,6 +674,7 @@
       <li>Staffy DNA tests: The Kennel Club (HC-HSF4), breed clubs (L-2-HGA)</li>
       <li>Fireworks: Qld open data, Upcoming fireworks displays (RSHQ)</li>
       <li>Weather: Open-Meteo. Heat model from Paw Window (BOM apparent temperature + surface heating)</li>
+      <li>First-aid guide: each card names its sources (RSPCA, AWLQ, Greencross, Vet Voice and others)</li>
       <li>Training: reward-based methods as recommended by RSPCA Australia</li></ul></section>`;
     return em + (dogHome() ? '' : ready) + profile + sitterCard + (dogHome() ? ready : '') + backup + about;
   }
@@ -519,9 +690,10 @@
       <p class="tiny">Hold the puppy on the bathroom scales, then subtract your own weight.</p><button class="btn" data-act="save-weight">Save</button>`);
   }
 
-  function download(name, text, type) {
+  const download = (name, text, type) => downloadBlob(name, new Blob([text], { type }));
+  function downloadBlob(name, blob) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.href = URL.createObjectURL(blob);
     a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
@@ -610,10 +782,48 @@
       if (thumbURLs.has(id)) { URL.revokeObjectURL(thumbURLs.get(id)); thumbURLs.delete(id); }
       if (S.profile.photoId === id) { delete S.profile.photoId; save('profile'); }
       closeSheet(); toast('Photo deleted'); render();
+    } else if (a === 'sos') emergencySheet(b.dataset.id);
+    else if (a === 'health-new') healthSheet();
+    else if (a === 'health-open') healthSheet(b.dataset.id);
+    else if (a === 'health-all') { showAllHealth = !showAllHealth; render(); }
+    else if (a === 'health-save') {
+      const { type, date, title, note, until } = healthForm();
+      if (!title) return toast('Say what it was');
+      if (!date) return toast('Pick a date');
+      if (type === 'med' && until && until < date) return toast('The last day is before the first day');
+      const e = { id: b.dataset.id || newId(), type, date, title, note, ...(type === 'med' && until ? { until } : {}) };
+      const i = S.health.findIndex((x) => x.id === e.id);
+      if (i >= 0) S.health[i] = e; else S.health.push(e);
+      save('health'); closeSheet(); toast('Saved'); render();
+    } else if (a === 'health-del') {
+      const linked = docs.filter((d) => d.healthId === b.dataset.id);
+      if (!confirm(`Delete this health entry?${linked.length ? ' Its documents are kept.' : ''}`)) return;
+      try { for (const d of linked) { await DocDB.put({ ...d, healthId: null }); d.healthId = null; } } catch (e) { return toast('Could not delete'); }
+      S.health = S.health.filter((e) => e.id !== b.dataset.id);
+      save('health'); closeSheet(); toast('Entry deleted'); render();
+    } else if (a === 'doc-open') openDoc(b.dataset.id);
+    else if (a === 'doc-share') { const d = docs.find((x) => x.id === b.dataset.id); if (d) shareDoc(d); }
+    else if (a === 'doc-save') {
+      const d = docs.find((x) => x.id === b.dataset.id); if (!d) return;
+      const title = $('#doc-title').value.trim();
+      if (!title) return toast('Give it a name');
+      const next = { ...d, kind: $('#doc-kind').value, title, date: $('#doc-date').value || d.date, note: $('#doc-note').value.trim(), healthId: $('#doc-health').value || null };
+      try { await DocDB.put(next); } catch (e) { return toast('Could not save: storage is full or blocked'); }
+      Object.assign(d, next); closeSheet(); toast('Saved'); render();
+    } else if (a === 'doc-del') {
+      if (!confirm('Delete this document? This app may hold the only copy.')) return;
+      try { await DocDB.del(b.dataset.id); } catch (e) { return toast('Could not delete'); }
+      docs = docs.filter((d) => d.id !== b.dataset.id); closeSheet(); toast('Document deleted'); render();
     } else if (a === 'export') {
       const data = { app: 'dog-days', version: 1, saved: new Date().toISOString() };
       BACKUP_KEYS.forEach((k) => { data[k] = S[k]; });
-      download(`dog-days-backup-${today()}.json`, JSON.stringify(data, null, 2), 'application/json');
+      await docsLoaded;
+      // Leave `docs` out entirely if they couldn't be read: an empty list would wipe them on restore.
+      if (docsState === 'ready') {
+        try { data.docs = await Promise.all(docs.map(async ({ blob, ...d }) => ({ ...d, data: await toBase64(blob) }))); }
+        catch (e) { return toast('Backup not saved: a document could not be read'); }
+      } else if (!confirm('Your documents can\'t be read right now. Save a backup without them?')) return;
+      download(`dog-days-backup-${today()}.json`, JSON.stringify(data), 'application/json');
     }
   });
 
@@ -657,9 +867,15 @@
     else if (t.id === 'photo-input' || t.id === 'profile-photo-input') {
       const files = [...t.files]; t.value = '';
       if (files.length) { toast(files.length > 1 ? `Adding ${files.length} photos…` : 'Adding photo…'); addPhotos(files, t.id === 'profile-photo-input'); }
+    } else if (t.id === 'doc-input') {
+      const files = [...t.files], hid = t.dataset.health || null; t.value = '';
+      if (files.length) { toast('Adding…'); addDocs(files, hid); }
+    } else if (t.id === 'h-type') {
+      const med = t.value === 'med';
+      $('#h-until-row').hidden = !med; $('#h-date-label').textContent = med ? 'First day' : 'Date';
     } else if (t.id === 'import') {
-      const f = t.files[0]; if (!f) return;
-      f.text().then((txt) => {
+      const f = t.files[0]; t.value = ''; if (!f) return;
+      f.text().then(async (txt) => {
         const d = JSON.parse(txt);
         if (!d || d.app !== 'dog-days') throw new Error('not a Dog Days backup');
         // Check every key's shape before saving anything, so a bad file can't leave the app unable to start.
@@ -668,7 +884,19 @@
         if (bad.length) throw new Error(`damaged: ${bad.join(', ')}`);
         if (Array.isArray(d.log) && d.log.some((e) => !e || typeof e.t !== 'string' || typeof e.type !== 'string')) throw new Error('damaged: log entries');
         if (isObj(d.done) && Object.values(d.done).some((v) => !Array.isArray(v) || v.some((x) => !/^\d{4}-\d{2}-\d{2}$/.test(x)))) throw new Error('damaged: care dates');
-        if (!confirm('Replace everything in the app with this backup?')) return;
+        if (d.health && !d.health.every(L.validHealth)) throw new Error('damaged: health log');
+        // Backups made before documents existed have no `docs`; those leave this phone's documents alone.
+        if ('docs' in d && !(Array.isArray(d.docs) && d.docs.every(L.validDoc))) throw new Error('damaged: documents');
+        await docsLoaded;
+        if (d.docs && docsState !== 'ready') throw new Error('document storage is not available');
+        const n = d.docs ? d.docs.length : 0;
+        if (!confirm(`Replace everything in the app with this backup? ${d.docs ? `The ${docs.length} document${docs.length === 1 ? '' : 's'} here will be swapped for the ${n} in the backup.` : 'It has no documents in it, so the ones on this phone stay.'}`)) return;
+        // Documents first: if they don't fit, nothing has been changed yet.
+        if (d.docs) {
+          const list = d.docs.map(({ id, kind, title, date, note, healthId, added, type, data }) => ({ id, kind, title, date, note, healthId: healthId || null, added, type, blob: fromBase64(data, type) }));
+          try { await DocDB.replaceAll(list); } catch (e) { throw new Error('not enough storage for the documents'); }
+          docs = list;
+        }
         BACKUP_KEYS.forEach((k) => { if (k in d) { S[k] = d[k]; save(k); } });
         toast('Backup restored'); render();
       }).catch((e) => toast('Could not read that file: ' + e.message));
@@ -682,6 +910,7 @@
   $('#sheet-close').addEventListener('click', closeSheet);
 
   render();
+  docsLoaded.then(() => { if (tab === 'care') render(); });
   // Photos load after the first paint; if storage is unavailable the rest of the app still works.
   PhotoDB.all().then((list) => { photos = list || []; if (photos.length || S.profile.photoId) render(); })
     .catch(() => { photos = []; });

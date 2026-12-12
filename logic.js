@@ -105,7 +105,7 @@
     const rg = lastDone(done, 'rego');
     if (!rg) {
       push({ id: 'rego', title: 'Register with the council', due: addDays(maxDate(addDays(bd, 84), home), 14),
-        why: 'Within 14 days of 12 weeks old. Get the tag on the collar.', src: SRC.rego });
+        why: 'Within 14 days of 12 weeks old. The first registration is free for dogs under 1 year (2026–27 fees). Get the tag on the collar.', src: SRC.rego });
     } else {
       let y = Number(rg.slice(0, 4));
       if (`${y}-08-31` <= rg) y += 1;
@@ -468,7 +468,99 @@
     return list.slice().sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : (b.added || 0) - (a.added || 0)));
   }
 
+  // ---------- health log ----------
+  // Entry: { id, type, date, title, note, until? }. `until` is the last day of a medicine (blank = ongoing).
+  const HEALTH_TYPES = { vet: '🩺 Vet visit', med: '💊 Medicine', symptom: '🤒 Symptom', other: '📋 Other' };
+  const CARE_TITLES = {
+    vetcheck: 'First vet check', chip: 'Microchip put in your name', vax1: 'Puppy vaccination 1 of 3', vax2: 'Puppy vaccination 2 of 3',
+    vax3: 'Puppy vaccination 3 of 3', annual: 'Booster or yearly health check', worm: 'Intestinal wormer',
+    prev: 'Flea, tick and heartworm preventive', rego: 'Council registration', desex: 'Asked the vet about desexing',
+  };
+  const isStr = (v) => typeof v === 'string';
+  // A real calendar day, not just the right shape ('2026-02-31' fails).
+  const isDay = (v) => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(ms(v)) && iso(ms(v)) === v;
+  function validHealth(e) {
+    return !!e && isStr(e.id) && !!e.id && Object.hasOwn(HEALTH_TYPES, e.type) && isDay(e.date) && isStr(e.title) && !!e.title.trim()
+      && isStr(e.note) && (e.until == null || (e.type === 'med' && isDay(e.until) && e.until >= e.date));
+  }
+  // Health entries plus everything ticked off in the care schedule, newest first.
+  // Care rows carry `care: true`: they are edited in the schedule, not here.
+  function healthTimeline(health, done) {
+    const care = Object.entries(done).flatMap(([id, dates]) => (CARE_TITLES[id] ? dates.map((date) => ({ care: true, date, title: CARE_TITLES[id] })) : []));
+    return health.concat(care).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }
+  function currentMeds(health, today) {
+    return health.filter((e) => e.type === 'med' && e.date <= today && (!e.until || e.until >= today));
+  }
+
+  // ---------- emergency guide ----------
+  // Every line comes from the pages named in `src`, read in full on 12 Dec 2026, except the poison
+  // card's "don't make them vomit yourself", which is our caution (Vet Voice describes it as the vet's step).
+  // Where sources differ, only what they share is used. The screen always shows the vet's number first.
+  const EMERGENCY = [
+    { id: 'tick', icon: '🕷️', title: 'Paralysis tick',
+      signs: ['Wobbly or weak back legs', 'Changed bark', 'Retching, coughing or vomiting', 'Drooling', 'Fast or difficult breathing'],
+      steps: ['Remove the tick straight away with a tick remover or tweezers, by its head.', 'Phone the vet and go as soon as you can.', 'Give no food, water or anything else by mouth: they may not be able to swallow safely.', 'On the way, or while you wait, feel for more ticks.'],
+      dont: ['Don\'t wait to see if the signs pass.'],
+      src: 'RSPCA Australia, RSPCA Queensland, University of Sydney vet hospital' },
+    { id: 'snake', icon: '🐍', title: 'Snake bite',
+      signs: ['Sudden weakness or collapse, sometimes followed by seeming normal', 'Twitching or trembling', 'Vomiting or drooling', 'Wide pupils', 'Fast or difficult breathing', 'Bleeding, or dark or bloody urine'],
+      steps: ['Keep them calm and still. Carry them to the car.', 'Go to the vet straight away. Phone so they can get ready.', 'If you already know where the bite is, put a firm pressure bandage over, above and below it.', 'Bite on the face or neck: take the collar off.'],
+      dont: ['Don\'t lose time hunting for the bite.', 'Don\'t wash the bite.', 'Don\'t use a tourniquet.', 'Don\'t try to catch or kill the snake.'],
+      src: 'Animal Welfare League Queensland, RSPCA NSW, Greencross Vets' },
+    { id: 'heat', icon: '🥵', title: 'Heatstroke',
+      signs: ['Panting that won\'t stop', 'Drooling', 'Red or pale gums', 'Vomiting or diarrhoea', 'Weak, dizzy or confused', 'Tremors, seizures or collapse'],
+      steps: ['Move them somewhere cool and shaded.', 'Wet their fur with cool or tepid water: belly, groin and paws.', 'Fan them, or use air conditioning.', 'Offer small sips of water. Don\'t force it.', 'Go to the vet straight away, even if they seem better.'],
+      dont: ['Don\'t use ice or ice-cold water. It can make things worse.'],
+      src: 'RSPCA Australia, RSPCA Queensland, RSPCA NSW' },
+    { id: 'toad', icon: '🐸', title: 'Cane toad',
+      signs: ['Heavy drooling or frothing', 'Very red, slimy gums', 'Vomiting', 'Trouble walking or breathing', 'Stiff muscles or seizures'],
+      steps: ['Having a seizure or unconscious? Skip the wiping and go straight to an emergency vet.', 'Otherwise, wipe the gums, tongue and inside of the mouth with a wet cloth. Rinse the cloth after each wipe.', 'Keep wiping for 10 to 15 minutes, then go to the vet.'],
+      dont: ['Don\'t use a hose or tap: water can get into the lungs.'],
+      src: 'Greencross Vets, RSPCA Queensland' },
+    { id: 'poison', icon: '☠️', title: 'Ate something poisonous',
+      signs: ['Twitching, tremors or seizures', 'Vomiting', 'Weak or unsteady', 'There may be no signs yet'],
+      steps: ['Phone the vet or the Animal Poisons Helpline now, even if they look well.', 'Snail or rat bait, even just suspected: go straight to the vet.', 'Take the packet with you so the vet knows what it was.'],
+      dont: ['Don\'t wait for signs.', 'Don\'t make them vomit yourself. That\'s the vet\'s call.'],
+      list: 'Common culprits: grapes and raisins, macadamias, xylitol (sugar-free gum and lollies), chocolate, onion and garlic, alcohol, people\'s medicines, snail and rat bait, lilies and azaleas.',
+      src: 'Vet Voice (Australian Veterinary Association), Animal Poisons Helpline, RSPCA Australia, RSPCA Queensland, RSPCA NSW, Dogs Australia' },
+  ];
+
+  // ---------- daily tick check ----------
+  const TICK_SPOTS = ['Face, ears and neck, where most ticks are', 'Under the collar', 'Gums and lips', 'Armpits and groin', 'Between the toes', 'Under the tail'];
+  // Days since the last check (0 = done today); null if never.
+  function tickCheck(log, today) {
+    const last = log.filter((e) => e.type === 'tick' && e.t.slice(0, 10) <= today).map((e) => e.t).sort().pop();
+    return last ? { days: diffDays(last.slice(0, 10), today), last } : { days: null, last: null };
+  }
+
+  // ---------- documents ----------
+  const DOC_KINDS = ['Vaccination certificate', 'Microchip', 'Council registration', 'Insurance', 'Vet record', 'Test result', 'Breeder or rescue papers', 'Receipt', 'Other'];
+  const DOC_MAX = 15 * 1024 * 1024;
+  // What a picked file really is, from its first bytes: 'pdf', 'image' or null (refused).
+  function docFileType(type, head) {
+    const s = String.fromCharCode(...head.slice(0, 5));
+    if (s === '%PDF-') return 'pdf';
+    return /^image\//.test(type || '') ? 'image' : null;
+  }
+  // A document as it sits in a backup file. Only PDF and JPEG are let in: a stored web page
+  // would run with access to the app's data when opened.
+  function validDoc(d) {
+    if (!d || !isStr(d.id) || !d.id || !DOC_KINDS.includes(d.kind) || !isStr(d.title) || !d.title.trim() || !isDay(d.date)
+      || !isStr(d.note) || !Number.isFinite(d.added) || !(d.healthId == null || isStr(d.healthId)) || !isStr(d.data)) return false;
+    const start = { 'application/pdf': 'JVBERi', 'image/jpeg': '/9j/' }[d.type];
+    return !!start && d.data.startsWith(start) && d.data.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(d.data);
+  }
+  function fileName(d) {
+    const base = `${d.title} ${d.date}`.replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    return `${base}.${d.type === 'application/pdf' ? 'pdf' : 'jpg'}`;
+  }
+  const fmtSize = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
   root.DogLogic = {
+    EMERGENCY, TICK_SPOTS, tickCheck,
+    HEALTH_TYPES, CARE_TITLES, validHealth, healthTimeline, currentMeds,
+    DOC_KINDS, DOC_MAX, docFileType, validDoc, fileName, fmtSize,
     fitSize, exifDate, nearestWeight, sortPhotos,
     addDays, diffDays, addMonths, ageWeeks, ageText, hasDog, careSchedule, status, mealsPerDay, toiletGapHours,
     PLANS, stepAdvice, todaysTraining, SOCIAL, socialPhase, READY,

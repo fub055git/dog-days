@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
-const BG = [0xc2, 0x66, 0x2d];
+const BG = [0x0f, 0x6e, 0x72];
 const PAW = [0xff, 0xff, 0xff];
 const ELLIPSES = [[96, 122, 34, 28], [54, 86, 14, 18], [80, 60, 14, 19], [112, 60, 14, 19], [138, 86, 14, 18]];
 
