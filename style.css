@@ -233,8 +233,13 @@ details.rules summary { padding: 12px 0; font-size: 19px; font-weight: 600; colo
 .job > div { min-width: 0; overflow-wrap: anywhere; }
 .job small:not(.warn), .tl small { color: var(--muted); }
 .job .btn { flex: none; }
-.tl { list-style: none; margin: 8px 0 0 6px; padding: 0 0 0 20px; border-left: 2px solid var(--line); }
-.tl li { position: relative; padding-bottom: 14px; overflow-wrap: anywhere; }
-.tl li::before { content: ""; position: absolute; left: -27px; top: 8px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--accent); background: var(--card); }
+.tl { position: relative; display: flex; list-style: none; margin: 8px -16px 4px; padding: 0 16px 6px; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.tl li { position: relative; flex: 0 0 168px; padding: 28px 14px 0 0; overflow-wrap: anywhere; }
+.tl li::after { content: ""; position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: var(--line); }
+.tl li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 5px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--accent); background: var(--card); }
 .tl .past::before { background: var(--accent); }
-.tl .now::before { left: -30px; top: 5px; width: 18px; height: 18px; background: var(--accent); border: 4px solid var(--soft); }
+.tl .now { flex-basis: 200px; }
+.tl .now::before { top: 2px; width: 18px; height: 18px; background: var(--accent); border: 4px solid var(--soft); }
+#fw-card summary { cursor: pointer; }
+#fw-card summary h2 { display: inline; }
+#fw-card summary small { display: block; color: var(--muted); }

@@ -489,7 +489,7 @@
     document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     const v = { today: viewToday, train: viewTrain, care: viewCare, log: viewLog, more: viewMore }[tab]();
     $('#main').innerHTML = v;
-    if (tab === 'today') drawFireworks();
+    if (tab === 'today') { showToday(); drawFireworks(); }
   }
 
   // ---------- Today ----------
@@ -497,7 +497,7 @@
     const jobs = dogHome() ? L.dayJobs(schedule(), L.tickCheck(S.log, today()), L.todaysTraining(S.sessions, S.progress, S.enabled, ageW(), today()), today()) : [];
     return (dogHome() ? nextUpCard(jobs[0]) + quickLogCard() + leftTodayCard(jobs.slice(1)) : readyCard())
       + `<section class="card"><h2>Timeline</h2><div id="timeline">${timelineHtml()}</div></section>`
-      + '<section class="card" id="fw-card"><h2>Fireworks nearby</h2><div id="fw">Loading the Qld fireworks list…</div></section>';
+      + '<section class="card"><details id="fw-card"' + (S.settings.fwOpen ? ' open' : '') + '><summary><h2>Fireworks nearby</h2><small id="fw-next"></small></summary><div id="fw">Loading the Qld fireworks list…</div></details></section>';
   }
 
   function readyCard() {
@@ -540,6 +540,8 @@
     }).join('')}</section>`;
   }
 
+  // Start the strip at today; the line runs off the left edge towards earlier entries.
+  function showToday() { const ul = $('.tl'); ul.scrollLeft = ul.querySelector('.now').offsetLeft - 16; }
   function timelineHtml() {
     const t = L.timeline({ profile: S.profile, log: S.log, sessions: S.sessions, health: S.health, done: S.done, care: schedule(), insurance: S.insurance, fireworks: dogHome() ? fwNear : [] }, today());
     const far = (d) => Math.abs(L.diffDays(today(), d)) > 300;
@@ -547,7 +549,7 @@
     const when = (e) => (far(e.date) ? fmtDay(e.date) : `${fmtDate(e.date)}, ${relDays(e.date)}`) + clock(e);
     const row = (cls) => (e) => `<li class="${cls}"><small>${esc(when(e))}</small><br>${esc(e.text)}</li>`;
     const missing = !S.profile.homeDate && !S.profile.birthday ? 'birthday and homecoming date' : !S.profile.homeDate ? 'homecoming date' : !S.profile.birthday ? 'birthday' : '';
-    return `<ul class="tl">${t.past.map(row('past')).join('')}
+    return `<ul class="tl" tabindex="0" aria-label="Timeline, scrolls sideways">${t.past.map(row('past')).join('')}
       <li class="now"><small>Today</small><br><b>${t.now.length ? t.now.map((e) => esc(e.text + clock(e))).join(' · ') : 'Nothing logged yet'}</b></li>
       ${t.next.map(row('next')).join('')}</ul>
       ${missing ? `<p class="muted">Add the ${missing} in Settings to see what's coming up.</p><button class="btn" data-act="tab" data-tab="more">Open Settings</button>`
@@ -653,7 +655,7 @@
     let list;
     try { list = await fetchFireworks(force); } catch (e) {
       const c = get('fw', null);
-      if (!c) { el.innerHTML = `<p class="muted">Couldn't load the list (offline?). <button class="link" data-act="fw-refresh">Try again</button></p>`; return; }
+      if (!c) { $('#fw-next').textContent = 'List not loaded'; el.innerHTML = `<p class="muted">Couldn't load the list (offline?). <button class="link" data-act="fw-refresh">Try again</button></p>`; return; }
       list = c.list;
     }
     const soon = list.filter((f) => f.date >= today() && f.date <= L.addDays(today(), 14));
@@ -662,6 +664,8 @@
     const radius = Number(S.settings.radius) || 10;
     fwNear = L.nearbyFireworks(list, home(), geo, today(), 14, radius);
     $('#timeline').innerHTML = timelineHtml();
+    showToday();
+    $('#fw-next').textContent = fwNear.length ? `Next: ${fmtDate(fwNear[0].date)}, ${fwNear[0].suburb}` : 'None in the next 14 days';
     const rows = fwNear.map((f) => `<li><b>${fmtDate(f.date)}, ${/^\d{1,2}:\d{2}$/.test(f.time) ? fmtTime(`${f.date}T${f.time.padStart(5, '0')}`) : esc(f.time)}</b> ${esc(f.suburb)}${f.km != null ? ` <small>${f.km < 1 ? '<1' : Math.round(f.km)} km</small>` : ' <small>distance unknown</small>'}<br><small>${esc(f.address)}${f.eventType ? ` · ${esc(f.eventType)}` : ''}</small></li>`).join('');
     el.innerHTML = `
       <label class="inline">Within <select data-act="radius">${[3, 5, 10, 20].map((n) => `<option ${radius === n ? 'selected' : ''} value="${n}">${n} km</option>`).join('')}</select> of ${esc(home().name)}, next 14 days</label>${home().isDefault ? '<p class="tiny">Set your suburb in Settings for closer results.</p>' : ''}
@@ -1144,6 +1148,8 @@
   $('#sheet-close').addEventListener('click', closeSheet);
 
   render();
+  // Remember whether fireworks are folded away (toggle doesn't bubble, so listen on the way down).
+  document.addEventListener('toggle', (ev) => { if (ev.target.id === 'fw-card' && ev.target.open !== !!S.settings.fwOpen) { S.settings.fwOpen = ev.target.open; save('settings'); } }, true);
   // Phones keep the app open overnight: redraw Today when it's reopened on a new day.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'today' && renderedDay !== today()) render(); });
   docsLoaded.then(() => { if (tab === 'care') render(); });
