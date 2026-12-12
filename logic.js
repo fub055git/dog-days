@@ -607,6 +607,12 @@
   // Where sources differ, only what they share is used. The screen always shows the vet's number first.
   // CPR follows the 2024 RECOVER veterinary guidelines (read in full); checks and airway steps are from PDSA.
   // Optional parts: `check` (shown before the steps), `signs`, `after`, `call` (an extra number).
+  // Gold Coast after-hours vets. Phones: council's dog attacks page. Hours: see README. Confirmed 24/7 first.
+  const ER_VETS = [
+    { name: 'SASH Gold Coast', phone: '07 5584 7300', address: 'Shop 6/20 Scottsdale Dr, Robina (enter The Home Hub from Christine Ave)', hours: 'Open 24 hours, every day' },
+    { name: 'Animal Emergency Centre', phone: '07 5593 4544', address: '4/492 Scottsdale Dr, Varsity Lakes', hours: 'Nights, weekends and public holidays. Listings disagree about weekdays in the day, so call first' },
+    { name: 'Animal Emergency Service', phone: '07 5559 1599', address: '104 Eastlake St, Carrara', hours: 'Mon to Thu 6pm to 8am, Fri 6pm to Mon 8am, public holidays 24 hours. Closed weekdays in the day' },
+  ];
   const EMERGENCY = [
     { id: 'cpr', icon: '❤️', title: 'Not breathing (CPR)',
       check: ['Shout and rub their side. No response?', 'Watch the chest. Is it moving?', 'If they are breathing, don\'t do CPR. Go to the vet now.'],
@@ -697,7 +703,7 @@
     COSTS, parseMoney, fmtMoney, validCost, costTotals,
     validInsurance, nextRenewal, insuranceWaits, insuranceEvents, RULES,
     SPOT_PHOTO, SPOT_SOONER, validSpot, spotChecks, spotInfo, VET_ASKS, validAsk, vetSheet,
-    EMERGENCY, TICK_SPOTS, tickCheck,
+    EMERGENCY, ER_VETS, TICK_SPOTS, tickCheck,
     HEALTH_TYPES, CARE_TITLES, validHealth, healthTimeline, currentMeds,
     DOC_KINDS, DOC_MAX, docFileType, validDoc, fileName, fmtSize,
     fitSize, exifDate, nearestWeight, sortPhotos,

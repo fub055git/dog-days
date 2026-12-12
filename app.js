@@ -528,7 +528,7 @@
   }
 
   // ---------- emergency ----------
-  const callLink = (icon, label, name, phone) => `<a class="call" href="tel:${esc(phone.replace(/\s/g, ''))}">${icon} ${label} ${esc(name || '')} ${esc(phone)}</a>`;
+  const callLink = (icon, label, name, phone) => `<a class="call" href="tel:${esc(phone.replace(/\s/g, ''))}">${icon} ${label} ${esc(name || '')} <span class="num">${esc(phone)}</span></a>`;
   function emergencyCalls() {
     const p = S.profile;
     return `${p.vetPhone ? callLink('📞', 'Vet:', p.vetName, p.vetPhone) : ''}${p.emPhone ? callLink('🚑', '24-hour vet:', p.emName, p.emPhone) : ''}
@@ -536,12 +536,15 @@
   }
   const poisonsCall = () => `${callLink('☠️', 'Animal Poisons Helpline', '', '1300 869 738')}
       <p class="tiny">Open 24/7. Consultations from $79 (checked Dec 2026).</p>`;
+  const erVets = () => L.ER_VETS.map((v) => `${callLink('🏥', '', v.name, v.phone)}<p class="tiny">${esc(v.hours)}. ${esc(v.address)}.</p>`).join('')
+    + '<p class="tiny">Ring on the way so they can get ready. Checked Dec 2026; hours can change.</p>';
   const emergencyList = () => L.EMERGENCY.map((e) => `<button class="row-btn" data-act="sos" data-id="${e.id}"><span>${e.icon} <b>${esc(e.title)}</b></span></button>`).join('');
   function emergencySheet(id) {
     const e = L.EMERGENCY.find((x) => x.id === id);
-    if (!e) return sheet(`<h2>Emergency</h2>${emergencyCalls()}${poisonsCall()}<h3>What's happened?</h3>${emergencyList()}`);
+    if (!e) return sheet(`<h2>Emergency</h2>${emergencyCalls()}${poisonsCall()}<h3>What's happened?</h3>${emergencyList()}<h3>After-hours vets, Gold Coast</h3>${erVets()}`);
     const ul = (tag, list) => `<${tag}>${list.map((t) => `<li>${esc(t)}</li>`).join('')}</${tag}>`;
     sheet(`<h2>${e.icon} ${esc(e.title)}</h2>${emergencyCalls()}${e.id === 'poison' ? poisonsCall() : ''}
+      <details class="why"><summary>After-hours vets, Gold Coast</summary>${erVets()}</details>
       ${e.check ? `<h3>First</h3>${ul('ul', e.check)}` : ''}
       <h3>Do this</h3>${ul('ol', e.steps)}
       <ul class="dont">${e.dont.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>

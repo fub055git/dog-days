@@ -505,3 +505,14 @@ test('validCost rejects damaged records', () => {
   assert.ok(L.validCost(cost('2027-03-01', -50)));
   for (const bad of [null, cost('x', 1), cost('2027-03-01', 0), cost('2027-03-01', 1.5), cost('2027-03-01', '5'), cost('2027-03-01', 99999999), cost('2027-03-01', 5, 'toString'), cost('2027-03-01', 5, 'vet', { note: null })]) assert.equal(L.validCost(bad), false, JSON.stringify(bad));
 });
+
+test('after-hours vets: confirmed 24/7 clinic first, dialable numbers, limited hours spelled out', () => {
+  assert.deepEqual(L.ER_VETS.map((v) => v.phone), ['07 5584 7300', '07 5593 4544', '07 5559 1599']);
+  for (const v of L.ER_VETS) {
+    assert.match(v.phone, /^07 \d{4} \d{4}$/);
+    assert.ok(v.name && v.address && v.hours);
+  }
+  assert.match(L.ER_VETS[0].hours, /24 hours, every day/);
+  assert.match(L.ER_VETS[1].hours, /call first/);
+  assert.match(L.ER_VETS[2].hours, /Closed weekdays in the day/);
+});

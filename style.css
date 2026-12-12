@@ -189,6 +189,7 @@ a.btn { text-decoration: none; }
 /* emergency guide and tick check */
 #sos { margin-left: auto; flex: none; background: var(--lv4); color: #fff; border: 0; border-radius: 16px; min-height: 44px; padding: 8px 16px; font-size: 19px; font-weight: 700; }
 .call { display: block; padding: 12px; margin: 8px 0; background: var(--soft); border-radius: 16px; color: var(--ink); text-decoration: none; font-weight: 600; }
+.call .num { white-space: nowrap; }
 .sheet-panel h3 { margin: 14px 0 4px; font-size: 20px; }
 .sheet-panel ol, .sheet-panel ul, .tick-how ul { margin: 0; padding-left: 26px; }
 .sheet-panel li { margin: 6px 0; }
