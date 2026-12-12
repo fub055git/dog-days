@@ -152,7 +152,6 @@ ul.entries li span { color: var(--muted); min-width: 64px; font-variant-numeric:
 ul.entries small { color: var(--muted); }
 ul.entries .x { margin-left: auto; }
 
-.emergency .call { display: block; padding: 12px; margin: 8px 0; background: var(--soft); border-radius: 16px; color: var(--ink); text-decoration: none; font-weight: 600; }
 pre.sitter { white-space: pre-wrap; font: inherit; font-size: 18px; background: var(--soft); padding: 10px 12px; border-radius: 16px; margin: 6px 0; }
 ul.src { padding-left: 18px; margin: 4px 0; }
 
@@ -200,7 +199,7 @@ a.btn { text-decoration: none; }
 
 /* emergency guide and tick check */
 #sos { margin-left: auto; flex: none; background: var(--lv4); color: #fff; border: 0; border-radius: 16px; min-height: 44px; padding: 8px 16px; font-size: 19px; font-weight: 700; }
-.sheet-panel .call { display: block; padding: 12px; margin: 8px 0; background: var(--soft); border-radius: 16px; color: var(--ink); text-decoration: none; font-weight: 600; }
+.call { display: block; padding: 12px; margin: 8px 0; background: var(--soft); border-radius: 16px; color: var(--ink); text-decoration: none; font-weight: 600; }
 .sheet-panel h3 { margin: 14px 0 4px; font-size: 20px; }
 .sheet-panel ol, .sheet-panel ul, .tick-how ul { margin: 0; padding-left: 26px; }
 .sheet-panel li { margin: 6px 0; }
@@ -218,3 +217,13 @@ details.ideas { margin: 10px 0 4px; }
 .ideas .tags { margin-top: 8px; }
 .ideas .tag { text-align: left; }
 .spot-check .ph small { display: none; } /* the row already shows the date and size */
+
+/* insurance, local rules and the jump row */
+#main .card { scroll-margin-top: calc(96px + env(safe-area-inset-top)); }
+.jumps { margin: 0 0 12px; }
+.jumps .tag { background: var(--card); color: var(--accent); font-weight: 600; min-height: 40px; }
+details.rules { margin: 0; border-top: 1px solid var(--line); font-size: 18px; }
+details.rules summary { padding: 12px 0; font-size: 19px; font-weight: 600; color: var(--ink); }
+.rules ul { margin: 0; padding-left: 24px; }
+.rules li { margin: 6px 0; }
+.rules a { color: var(--accent); display: inline-block; padding: 6px 0; }

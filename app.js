@@ -8,7 +8,7 @@
   const P = 'dd_';
   function get(k, fallback) { try { const v = localStorage.getItem(P + k); return v == null ? fallback : JSON.parse(v); } catch (e) { return fallback; } }
   function set(k, v) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) { toast('Could not save: storage is full or blocked'); } }
-  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings', 'health', 'spots', 'asks'];
+  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings', 'health', 'spots', 'asks', 'insurance'];
   const ARRAY_KEYS = ['log', 'sessions', 'enabled', 'health', 'spots', 'asks'];
 
   const S = {
@@ -25,6 +25,7 @@
     health: get('health', []),
     spots: get('spots', []),
     asks: get('asks', []),
+    insurance: get('insurance', {}),
     settings: get('settings', { surface: 'concrete', radius: 10, heatDay: 0 }),
   };
   const save = (k) => set(k, S[k]);
@@ -46,7 +47,7 @@
   const ageW = () => L.ageWeeks(S.profile.birthday, today());
   const dogHome = () => L.hasDog(S.profile, today());
   const weightDates = () => S.log.filter((e) => e.type === 'weight').map((e) => e.t.slice(0, 10)).sort();
-  const schedule = () => { const w = weightDates(); return L.careSchedule(S.profile, S.done, today(), { lastWeight: w[w.length - 1] || null, weightCount: w.length }); };
+  const schedule = () => { const w = weightDates(); return L.careSchedule(S.profile, S.done, today(), { lastWeight: w[w.length - 1] || null, weightCount: w.length, insurance: S.insurance }); };
   const hasSchedule = () => !!(S.profile.birthday && S.profile.homeDate);
   const dogName = () => S.profile.name || 'Your dog';
 
@@ -371,6 +372,41 @@
       <button class="btn ghost" data-act="vet-log">Log this visit</button>`);
   }
 
+  // ---------- insurance and local rules ----------
+  function insuranceCard() {
+    const i = S.insurance, set = Object.keys(i).length > 0, next = L.nextRenewal(i, today());
+    const waits = L.insuranceWaits(i, today());
+    return `<section class="card"><h2>Insurance</h2>
+      ${set ? `${i.insurer || i.policy ? `<p><b>${esc(i.insurer || 'Policy')}</b>${i.policy ? `<br>Policy ${esc(i.policy)}` : ''}</p>` : ''}
+        ${i.phone ? callLink('📞', 'Claims:', '', i.phone) : ''}
+        ${waits.map((w) => `<p>${w.active ? '✅' : '⏳'} ${w.title} ${w.active ? 'since' : 'from'} ${esc(fmtDay(w.from))}${w.active ? '' : ` (${relDays(w.from)})`}</p>`).join('')}
+        ${next ? `<p>🔁 Renews ${esc(fmtDay(next))} (${relDays(next)})</p>` : ''}${i.note ? `<p class="muted">${esc(i.note)}</p>` : ''}
+        ${waits.some((w) => !w.active) ? '<p class="tiny">Anything noticed during a waiting period may be left out of your cover as pre-existing.</p>' : ''}`
+        : '<p class="muted">Keep the policy number, when each part of the cover starts, and the renewal date here.</p>'}
+      <button class="btn ${set ? 'ghost' : ''}" data-act="ins-edit">${set ? 'Edit' : 'Add your policy'}</button>
+      ${set ? '<p class="tiny">Dates are worked out from what you typed. Your policy has the final say.</p>' : ''}</section>`;
+  }
+  function insuranceSheet() {
+    const i = S.insurance;
+    const f = (id, label, type, extra = '') => `<label class="block">${label}<input id="in-${id}" type="${type}" value="${esc(i[id] ?? '')}" ${extra}></label>`;
+    sheet(`<h2>Pet insurance</h2>
+      ${f('insurer', 'Insurer', 'text', 'maxlength="60"')}
+      <div class="form-row">${f('policy', 'Policy number', 'text', 'maxlength="40"')}${f('phone', 'Claims phone', 'tel', 'maxlength="20"')}</div>
+      <div class="form-row">${f('start', 'Cover started', 'date')}${f('renews', 'Renews on', 'date')}</div>
+      <h3>Waiting periods</h3><p class="tiny">These differ between policies, so copy them from yours. Leave blank if you're not sure.</p>
+      <div class="form-row">${f('illDays', 'Illness, days', 'number', 'min="0" max="730" step="1" inputmode="numeric"')}${f('kneeMonths', 'Knee (cruciate), months', 'number', 'min="0" max="36" step="1" inputmode="numeric"')}</div>
+      ${f('note', 'Note', 'text', 'maxlength="200" placeholder="Tick paralysis limit, excess…"')}
+      <button class="btn" data-act="ins-save">Save</button>
+      <p class="tiny">Some insurers let you apply to skip the knee wait, so it's worth asking.</p>
+      ${Object.keys(i).length ? '<button class="link danger" data-act="ins-del">Remove insurance</button>' : ''}`);
+  }
+  function rulesCard() {
+    return `<section class="card"><h2>Local rules</h2><p class="muted">For the City of Gold Coast and Queensland.</p>
+      ${L.RULES.map((r) => `<details class="why rules"><summary>${esc(r.title)}</summary><ul>${r.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        <p>${r.links.map(([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`).join('<br>')}</p></details>`).join('')}
+      <p class="tiny">Read from the linked pages on 12 Dec 2026. Fines and rules change, so check the link before relying on one.</p></section>`;
+  }
+
   function docsCard() {
     const groups = L.DOC_KINDS.map((k) => [k, docs.filter((d) => d.kind === k).sort(byDate)]).filter(([, l]) => l.length);
     const body = docsState === 'failed' ? '<p class="warn">This browser is blocking document storage, so documents can\'t be shown or added.</p>'
@@ -671,7 +707,9 @@
       ${i.status !== 'done' ? `<button class="btn sm" data-act="${i.id === 'weigh' ? 'weigh' : 'done'}" data-id="${i.id}">${i.id === 'weigh' ? 'Weigh' : 'Done'}</button>` : ''}</div>`;
   }
 
-  const viewCare = () => scheduleCard() + vetCard() + healthCard() + spotsCard() + docsCard();
+  const JUMPS = ['Vet visit', 'Health log', 'Skin and lumps', 'Documents', 'Insurance', 'Local rules'];
+  const jumpRow = () => `<nav class="tags jumps" aria-label="Jump to">${JUMPS.map((t) => `<button class="tag" data-act="jump" data-to="${t}">${t}</button>`).join('')}</nav>`;
+  const viewCare = () => jumpRow() + scheduleCard() + vetCard() + healthCard() + spotsCard() + docsCard() + insuranceCard() + rulesCard();
   function scheduleCard() {
     if (!hasSchedule()) {
       return `<section class="card"><h2>Care schedule</h2><p>Add the puppy's birthday and homecoming date in Settings (both are needed: every date counts from them). Vaccinations, worming, flea and tick, council registration and weigh-ins are then worked out from them.</p><button class="btn" data-act="tab" data-tab="more">Open Settings</button></section>`;
@@ -774,6 +812,7 @@
       <li>Staffy DNA tests: The Kennel Club (HC-HSF4), breed clubs (L-2-HGA)</li>
       <li>Fireworks: Qld open data, Upcoming fireworks displays (RSHQ)</li>
       <li>Weather: Open-Meteo. Heat model from Paw Window (BOM apparent temperature + surface heating)</li>
+      <li>Local rules: City of Gold Coast, Queensland Government, RSPCA Queensland (linked in the card)</li>
       <li>Lump advice: PDSA, University of Illinois College of Veterinary Medicine</li>
       <li>First-aid guide: each card names its sources (RSPCA, AWLQ, Greencross, Vet Voice and others)</li>
       <li>Training: reward-based methods as recommended by RSPCA Australia</li></ul></section>`;
@@ -823,7 +862,7 @@
       if (i >= 0) list.splice(i, 1); // remove one entry, not every entry on that date
       save('done'); render();
     } else if (a === 'care-ics') {
-      download('dog-days-care.ics', L.buildICS(L.careEvents(schedule(), S.profile.name)), 'text/calendar'); toast('Open the file to add it to your calendar');
+      download('dog-days-care.ics', L.buildICS([...L.careEvents(schedule(), S.profile.name), ...L.insuranceEvents(S.insurance, S.profile.name, today())]), 'text/calendar'); toast('Open the file to add it to your calendar');
     } else if (a === 'fw-ics') {
       download('dog-days-fireworks.ics', L.buildICS(L.fireworksEvents(fwNear)), 'text/calendar'); toast('Open the file to add it to your calendar');
     } else if (a === 'heat-refresh') drawHeat(true);
@@ -884,6 +923,19 @@
       if (S.profile.photoId === id) { delete S.profile.photoId; save('profile'); }
       closeSheet(); toast('Photo deleted'); render();
     } else if (a === 'sos') emergencySheet(b.dataset.id);
+    else if (a === 'jump') { const h = [...document.querySelectorAll('#main h2')].find((x) => x.textContent === b.dataset.to); if (h) h.closest('.card').scrollIntoView(); }
+    else if (a === 'ins-edit') insuranceSheet();
+    else if (a === 'ins-save') {
+      const ins = {};
+      for (const k of ['insurer', 'policy', 'phone', 'start', 'renews', 'note']) { const v = $(`#in-${k}`).value.trim(); if (v) ins[k] = v; }
+      for (const k of ['illDays', 'kneeMonths']) { const el = $(`#in-${k}`); if (el.value !== '' || el.validity.badInput) ins[k] = Number(el.value || NaN); }
+      if (!L.validInsurance(ins)) return toast('Waiting periods need whole numbers: up to 730 days, or 36 months');
+      if (!ins.start && (ins.illDays != null || ins.kneeMonths != null)) return toast('Add the date your cover started');
+      S.insurance = ins; save('insurance'); closeSheet(); toast('Saved'); render();
+    } else if (a === 'ins-del') {
+      if (!confirm('Remove the insurance details from the app? Your documents are kept.')) return;
+      S.insurance = {}; save('insurance'); closeSheet(); toast('Removed'); render();
+    }
     else if (a === 'ask-add' || a === 'ask-idea') {
       const text = a === 'ask-idea' ? b.dataset.text : $('#ask-text').value.trim();
       if (!text) return toast('Type a question first');
@@ -1017,6 +1069,7 @@
         if (d.health && !d.health.every(L.validHealth)) throw new Error('damaged: health log');
         if (d.spots && !d.spots.every(L.validSpot)) throw new Error('damaged: skin and lumps');
         if (d.asks && !d.asks.every(L.validAsk)) throw new Error('damaged: vet questions');
+        if ('insurance' in d && !L.validInsurance(d.insurance)) throw new Error('damaged: insurance');
         // Backups made before documents existed have no `docs`; those leave this phone's documents alone.
         if ('docs' in d && !(Array.isArray(d.docs) && d.docs.every(L.validDoc))) throw new Error('damaged: documents');
         await docsLoaded;

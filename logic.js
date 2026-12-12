@@ -112,6 +112,15 @@
       push({ id: 'rego', title: 'Renew council registration', due: `${y}-08-31`, why: 'Renewals are due by 31 August.', src: SRC.rego });
     }
 
+    // Pet insurance: a nudge to compare policies 3 weeks before it renews
+    const ren = nextRenewal(extra.insurance, today);
+    if (ren) {
+      // Already compared in the run-up to this renewal? Then it's next year's.
+      const on = (lastDone(done, 'insure') || '') > addDays(ren, -60) ? addMonths(ren, 12) : ren;
+      push({ id: 'insure', title: 'Compare pet insurance', due: addDays(on, -21),
+        why: `Your policy renews on ${Number(on.slice(8))}/${Number(on.slice(5, 7))}/${on.slice(0, 4)}. Check the new price, but be careful about switching: a new insurer can treat anything already noticed as pre-existing.` });
+    }
+
     // Desexing conversation
     const dx = lastDone(done, 'desex');
     if (!p.desexed) push({ id: 'desex', title: 'Ask your vet about desexing', due: addMonths(bd, 5), doneOn: dx, once: true,
@@ -474,7 +483,7 @@
   const CARE_TITLES = {
     vetcheck: 'First vet check', chip: 'Microchip put in your name', vax1: 'Puppy vaccination 1 of 3', vax2: 'Puppy vaccination 2 of 3',
     vax3: 'Puppy vaccination 3 of 3', annual: 'Booster or yearly health check', worm: 'Intestinal wormer',
-    prev: 'Flea, tick and heartworm preventive', rego: 'Council registration', desex: 'Asked the vet about desexing',
+    prev: 'Flea, tick and heartworm preventive', rego: 'Council registration', insure: 'Compared pet insurance', desex: 'Asked the vet about desexing',
   };
   const isStr = (v) => typeof v === 'string';
   // A real calendar day, not just the right shape ('2026-02-31' fails).
@@ -492,6 +501,70 @@
   function currentMeds(health, today) {
     return health.filter((e) => e.type === 'med' && e.date <= today && (!e.until || e.until >= today));
   }
+
+  // ---------- insurance ----------
+  // { insurer, policy, phone, start: day, illDays, kneeMonths, renews: day, note }; every part is optional.
+  // Waiting periods differ by policy, so they are typed in, never assumed.
+  function validInsurance(i) {
+    const str = (v) => v === undefined || isStr(v), day = (v) => v === undefined || isDay(v);
+    const num = (v, max) => v === undefined || (Number.isInteger(v) && v >= 0 && v <= max);
+    return !!i && typeof i === 'object' && !Array.isArray(i) && str(i.insurer) && str(i.policy) && str(i.phone) && str(i.note)
+      && day(i.start) && day(i.renews) && num(i.illDays, 730) && num(i.kneeMonths, 36);
+  }
+  // The renewal date on or after today, rolling a past date forward a year at a time.
+  function nextRenewal(ins, today) {
+    if (!ins || !ins.renews) return null;
+    let n = 0;
+    while (addMonths(ins.renews, 12 * n) < today) n++;
+    return addMonths(ins.renews, 12 * n);
+  }
+  // When each waiting period ends, and whether cover has started.
+  function insuranceWaits(ins, today) {
+    if (!ins || !ins.start) return [];
+    const out = [];
+    if (ins.illDays != null) out.push({ id: 'ill', title: 'Illness cover', from: addDays(ins.start, ins.illDays) });
+    if (ins.kneeMonths != null) out.push({ id: 'knee', title: 'Knee (cruciate) cover', from: addMonths(ins.start, ins.kneeMonths) });
+    return out.map((w) => ({ ...w, active: w.from <= today }));
+  }
+  function insuranceEvents(ins, dogName, today) {
+    return insuranceWaits(ins, today).filter((w) => !w.active).map((w) => ({ uid: `ins-${w.id}`, date: w.from, title: `${dogName || 'Dog'}: ${w.title.toLowerCase()} should start`, note: 'Worked out from the dates you typed in. Your policy has the exact date.' }));
+  }
+
+  // ---------- local rules ----------
+  // City of Gold Coast and Queensland only. Every line was read on the linked page on 12 Dec 2026.
+  const GC = 'https://www.goldcoast.qld.gov.au/';
+  const QLD_DOGS = 'https://www.qld.gov.au/family/family-and-parents/government/pets/dogs-and-cats/dog-laws';
+  const QLD_WELFARE = 'https://www.business.qld.gov.au/industries/farms-fishing-forestry/agriculture/livestock/animal-welfare/law/';
+  const RULES = [
+    { title: 'Out and about', items: [
+      'Lead on everywhere, unless a sign says it is an off-leash area.',
+      'On-the-spot fine for a dog not under effective control in public: $863.',
+      'Registration tag on the collar whenever you are out.',
+      'Carry bags and pick up. You can be fined if you don\'t.',
+      'Off-leash areas: lead on going in and out, someone 17 or older supervising, and a dog that obeys your voice.',
+    ], links: [['Off-leash areas and map', GC + 'Services/Animals-pets/Dog-exercise-areas'], ['Queensland dog laws', QLD_DOGS]] },
+    { title: 'Beaches', items: [
+      'On a lead, most beaches are fine. Look for dog prohibited signs.',
+      'Never within 200 metres of the flags.',
+      'Off lead only in the signed areas at Tallebudgera, Palm Beach and The Spit. Check the sign for times.',
+    ], links: [['What\'s allowed on beaches', GC + 'Things-to-do/Gold-Coast-beaches/Whats-allowed-on-Gold-Coast-beaches']] },
+    { title: 'At home', items: [
+      'Microchipped by 8 weeks old.',
+      'Registered from 12 weeks old, or within 14 days of moving to the city. Renew by 31 August.',
+      'More than 2 dogs needs a permit.',
+      'Fences they can\'t get over, under or through, with gates latched. Electronic fences don\'t count.',
+      'Barking limits: 6 minutes in any hour from 7 am to 10 pm, and 3 minutes in any half hour overnight.',
+    ], links: [['Dog requirements and permits', GC + 'Services/Animals-pets/Animal-ownership-requirements/Dog-requirements-permits']] },
+    { title: 'In the car', items: [
+      'Never leave them in a hot car. It is animal cruelty: up to $345,400 or 3 years in prison.',
+      'On a ute or trailer they must be tethered or in an enclosed cage.',
+      'Only their head can be out of the window.',
+    ], links: [['Cruelty law', QLD_WELFARE + 'cruelty'], ['Ute and window rules (RSPCA Queensland)', 'https://www.rspcaqld.org.au/news-and-events/news/animal-care-and-protection-act-amendments-2022']] },
+    { title: 'Gear and breed', items: [
+      'Prong collars are illegal to own or use: up to $17,270.',
+      'Staffies are not on Queensland\'s prohibited breed list, but pit bull terriers are. Keep papers that show the breed.',
+    ], links: [['Banned devices', QLD_WELFARE + 'prohibited'], ['Prohibited breeds', QLD_DOGS]] },
+  ];
 
   // ---------- skin and lump tracker ----------
   // Spot: { id, title, gone, vetSeen: day | null, checks: [{ id, date, mm: number | null, note, docId: id | null }] }.
@@ -626,6 +699,7 @@
   const fmtSize = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
   root.DogLogic = {
+    validInsurance, nextRenewal, insuranceWaits, insuranceEvents, RULES,
     SPOT_PHOTO, SPOT_SOONER, validSpot, spotChecks, spotInfo, VET_ASKS, validAsk, vetSheet,
     EMERGENCY, TICK_SPOTS, tickCheck,
     HEALTH_TYPES, CARE_TITLES, validHealth, healthTimeline, currentMeds,

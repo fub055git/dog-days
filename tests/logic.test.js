@@ -334,12 +334,12 @@ test('every care schedule item that can be ticked off has a history title', () =
   const ids = new Set();
   const done = {};
   for (let i = 0; i < 6; i++) {
-    for (const it of L.careSchedule({ birthday: '2026-11-01', homeDate: '2026-12-27' }, done, '2027-06-01')) {
+    for (const it of L.careSchedule({ birthday: '2026-11-01', homeDate: '2026-12-27' }, done, '2027-06-01', { insurance: { renews: '2027-12-01' } })) {
       if (it.id === 'weigh') continue;
       ids.add(it.id); done[it.id] ||= ['2027-03-01'];
     }
   }
-  assert.ok(ids.has('annual'));
+  assert.ok(ids.has('annual') && ids.has('insure'));
   for (const id of ids) assert.ok(L.CARE_TITLES[id], id);
 });
 
@@ -454,4 +454,46 @@ test('vetSheet with nothing logged still reads cleanly', () => {
   const t = L.vetSheet(sheetData({ profile: {} }), '2027-02-20');
   assert.ok(t.startsWith('My dog, not desexed'));
   assert.ok(!/undefined|null|NaN|Questions|Symptoms/.test(t), t);
+});
+
+// ---------- insurance and local rules ----------
+test('nextRenewal rolls a past date forward by whole years', () => {
+  assert.equal(L.nextRenewal({ renews: '2027-03-10' }, '2027-03-10'), '2027-03-10');
+  assert.equal(L.nextRenewal({ renews: '2027-03-10' }, '2027-03-11'), '2028-03-10');
+  assert.equal(L.nextRenewal({ renews: '2028-02-29' }, '2031-06-01'), '2032-02-29'); // leap day comes back
+  assert.equal(L.nextRenewal({}, '2027-03-10'), null);
+  assert.equal(L.nextRenewal(undefined, '2027-03-10'), null);
+});
+
+test('insuranceWaits uses only the waits that were typed in', () => {
+  const ins = { start: '2027-01-31', illDays: 30, kneeMonths: 6 };
+  assert.deepEqual(L.insuranceWaits(ins, '2027-03-02').map((w) => [w.from, w.active]), [['2027-03-02', true], ['2027-07-31', false]]);
+  assert.deepEqual(L.insuranceWaits({ start: '2027-01-31' }, '2027-03-02'), []);
+  assert.deepEqual(L.insuranceWaits({ illDays: 30 }, '2027-03-02'), []);
+  assert.equal(L.insuranceWaits({ start: '2027-01-31', illDays: 0 }, '2027-01-31')[0].active, true);
+  assert.deepEqual(L.insuranceEvents(ins, 'Biscuit', '2027-03-02').map((e) => e.date), ['2027-07-31']);
+});
+
+test('the care schedule nudges 3 weeks before renewal, then moves to next year', () => {
+  const at = (today, done = {}, insurance = { renews: '2027-12-01' }) => find(L.careSchedule({ birthday: '2026-11-01', homeDate: '2026-12-27' }, done, today, { insurance }), 'insure');
+  assert.equal(at('2027-06-01').due, '2027-11-10');
+  assert.equal(at('2027-11-20').status, 'overdue');
+  assert.equal(at('2027-11-20', { insure: ['2027-11-12'] }).due, '2028-11-10');
+  assert.equal(at('2027-12-02').due, '2028-11-10'); // renewed without comparing
+  assert.equal(at('2028-11-12', { insure: ['2027-11-12'] }).due, '2028-11-10');
+  assert.equal(at('2027-06-01', {}, {}), undefined);
+});
+
+test('validInsurance rejects damaged records', () => {
+  assert.ok(L.validInsurance({}));
+  assert.ok(L.validInsurance({ insurer: 'A', start: '2027-01-31', illDays: 30, kneeMonths: 6, renews: '2028-01-31' }));
+  for (const bad of [null, [], 'x', { start: 'soon' }, { illDays: '30' }, { illDays: -1 }, { kneeMonths: 1.5 }, { renews: '2027-02-30' }, { phone: 5 }]) assert.equal(L.validInsurance(bad), false, JSON.stringify(bad));
+});
+
+test('every rules section has an official link', () => {
+  assert.ok(L.RULES.length >= 4);
+  for (const r of L.RULES) {
+    assert.ok(r.items.length && r.links.length, r.title);
+    for (const [label, url] of r.links) assert.match(url, /^https:\/\/www\.(goldcoast\.qld|qld|business\.qld|rspcaqld)\.(gov|org)\.au\//, label);
+  }
 });
