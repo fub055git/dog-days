@@ -56,7 +56,9 @@
     const home = p.homeDate;
     const items = [];
     // occ: how many times this item has been done, so each occurrence gets a stable calendar UID.
-    const push = (o) => items.push({ occ: (done[o.id] || []).length, ...o, status: o.doneOn ? 'done' : status(o.due, today) });
+    // late: the last day of a due window; until then a passed due date is 'due', not 'overdue'.
+    const push = (o) => items.push({ occ: (done[o.id] || []).length, ...o,
+      status: o.doneOn ? 'done' : o.late && o.due <= today && today <= o.late ? 'due' : status(o.late && today > o.late ? o.late : o.due, today) });
 
     // First vet check
     const vet = lastDone(done, 'vetcheck');
@@ -125,6 +127,18 @@
     const dx = lastDone(done, 'desex');
     if (!p.desexed) push({ id: 'desex', title: 'Ask your vet about desexing', due: addMonths(bd, 5), doneOn: dx, once: true,
       why: 'Timing varies by dog; it also lowers the council fee.' });
+
+    // C-BARQ behaviour checks, done by saving scores that name the check (extra.behaviour).
+    // Baseline at 6 months; follow-up from 12 months, only overdue after 18; then yearly if switched on.
+    const bh = (id) => (extra.behaviour || []).filter((a) => a.task === id).map((a) => a.date).sort();
+    const b1 = bh('cbarq1'), b2 = bh('cbarq2'), bY = bh('cbarqY');
+    const bWhy = 'Fill in C-BARQ on its website, then add the scores from your report here.';
+    push({ id: 'cbarq1', title: 'C-BARQ check: baseline', due: addDays(bd, CBARQ_DAYS.baseline), doneOn: b1[b1.length - 1] || null, once: true, occ: b1.length, bh: true,
+      why: `${bWhy} The first one, at about 6 months old, is what later scores are compared with.` });
+    push({ id: 'cbarq2', title: 'C-BARQ check: follow-up', due: addDays(bd, CBARQ_DAYS.follow), late: addDays(bd, CBARQ_DAYS.followLate), doneOn: b2[b2.length - 1] || null, once: true, occ: b2.length, bh: true,
+      why: `${bWhy} Any time between 12 and 18 months old.` });
+    if (extra.cbarqYearly && b2.length) push({ id: 'cbarqY', title: 'C-BARQ check: yearly', due: addMonths(maxDate(b2[b2.length - 1], bY[bY.length - 1]), 12), occ: bY.length, bh: true,
+      why: `${bWhy} Optional; switch it off in the Behaviour card.` });
 
     // Weigh-ins: weekly as a puppy, monthly as an adult
     const lastW = extra.lastWeight || null;
@@ -739,7 +753,9 @@
   // What's left to do today, most pressing first: care that is due or overdue, the tick check, then training.
   function dayJobs(care, tick, training, today) {
     return [
-      ...care.filter((i) => i.status !== 'done' && i.due <= today).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0)).map((item) => ({ kind: 'care', item })),
+      // A job with a long window (the C-BARQ follow-up) waits behind the rest until it's overdue.
+      ...care.filter((i) => i.status !== 'done' && i.due <= today)
+        .sort((a, b) => (a.status === 'due' && !!a.late) - (b.status === 'due' && !!b.late) || (a.due < b.due ? -1 : a.due > b.due ? 1 : 0)).map((item) => ({ kind: 'care', item })),
       ...(tick.days === 0 ? [] : [{ kind: 'tick' }]),
       ...training.filter((t) => !t.done).map((item) => ({ kind: 'train', item })),
     ];
@@ -776,8 +792,96 @@
     };
   }
 
+  // ---------- behaviour scores (C-BARQ) ----------
+  // C-BARQ is © James A. Serpell and the University of Pennsylvania, all rights reserved. The app never holds its
+  // questions: the owner fills it in on the C-BARQ site and types the factor scores from their report in here.
+  const CBARQ_URL = 'https://vetapps.vet.upenn.edu/cbarq/';
+  const INSTRUMENTS = { cbarq: 'C-BARQ' }; // room for 'mini_cbarq' later, with its own factor list
+  // Factor names from the C-BARQ About page (read 14 Dec 2026). It doesn't give the score range: 0 to 4 is assumed.
+  // Confirm names and ranges against the first C-BARQ report; they can be edited in the app.
+  // higher: what a rise means, 'worse', 'better' or 'neutral' (neutral gets no good/bad colour).
+  const CBARQ_FACTORS = [
+    ['stranger_aggression', 'Stranger-directed aggression', 'worse'],
+    ['owner_aggression', 'Owner-directed aggression', 'worse'],
+    ['dog_aggression', 'Dog-directed aggression', 'worse'],
+    ['dog_fear', 'Dog-directed fear', 'worse'],
+    ['familiar_dog_aggression', 'Dog rivalry (familiar dog aggression)', 'worse'],
+    ['stranger_fear', 'Stranger-directed fear', 'worse'],
+    ['nonsocial_fear', 'Nonsocial fear', 'worse'],
+    ['separation', 'Separation-related behaviour', 'worse'],
+    ['touch_sensitivity', 'Touch sensitivity', 'worse'],
+    ['excitability', 'Excitability', 'neutral'],
+    ['attachment', 'Attachment and attention-seeking', 'neutral'],
+    ['trainability', 'Trainability', 'better'],
+    ['chasing', 'Chasing', 'neutral'],
+    ['energy', 'Energy level', 'neutral'],
+  ].map(([key, label, higher]) => ({ key, label, min: 0, max: 4, higher }));
+  // A rise this big in a 'worse' factor since the baseline shows the vet note.
+  const BEHAVIOUR_ALERT = 0.5;
+  const CBARQ_DAYS = { baseline: 183, follow: 365, followLate: 540 };
+  const CBARQ_TASKS = ['cbarq1', 'cbarq2', 'cbarqY'];
+
+  // setup: { yearly, factors: { key: { label, min, max, active } } } holds only the owner's changes.
+  function behaviourFactors(setup) {
+    const ed = (setup && setup.factors) || {};
+    return CBARQ_FACTORS.map((f, i) => ({ ...f, active: true, sort: i, ...(ed[f.key] || {}) }));
+  }
+  const round2 = (n) => Math.round(n * 100) / 100;
+  // One typed score against its factor: { value } or { error }.
+  function checkScore(text, f) {
+    const s = String(text ?? '').trim();
+    if (!s) return { error: 'Enter the score, or tick "Not reported"' };
+    if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(s)) return { error: 'Numbers only, like 1.25' };
+    if ((s.split('.')[1] || '').length > 2) return { error: 'Up to 2 decimal places' };
+    const v = Number(s);
+    if (v < f.min || v > f.max) return { error: `Between ${f.min} and ${f.max}` };
+    return { value: v };
+  }
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  function validFactorEdit(e) {
+    return !!e && typeof e === 'object' && Object.keys(e).every((k) => ['label', 'min', 'max', 'active'].includes(k))
+      && (e.label === undefined || (isStr(e.label) && !!e.label.trim() && e.label.length <= 60))
+      && (e.active === undefined || typeof e.active === 'boolean')
+      && (e.min === undefined || isNum(e.min)) && (e.max === undefined || isNum(e.max))
+      && (e.min === undefined || e.max === undefined || e.min < e.max);
+  }
+  function validBehaviourSetup(s) {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return false;
+    if (s.yearly !== undefined && typeof s.yearly !== 'boolean') return false;
+    if (s.factors === undefined) return true;
+    if (!s.factors || typeof s.factors !== 'object' || Array.isArray(s.factors)) return false;
+    return Object.entries(s.factors).every(([k, e]) => CBARQ_FACTORS.some((f) => f.key === k) && validFactorEdit(e)
+      && (e.min ?? 0) < (e.max ?? 4));
+  }
+  // An assessment: { id, instrument, date, ageDays, rater, notes, docId, task, scores: { factorKey: number } }.
+  // A factor marked "not reported" has no entry in scores. task: the care item it completes, or null.
+  function validAssessment(a) {
+    return !!a && isStr(a.id) && !!a.id && Object.hasOwn(INSTRUMENTS, a.instrument) && isDay(a.date)
+      && Number.isInteger(a.ageDays) && a.ageDays >= 0 && isStr(a.rater) && isStr(a.notes)
+      && (a.docId === null || (isStr(a.docId) && !!a.docId)) && (a.task === null || CBARQ_TASKS.includes(a.task))
+      && !!a.scores && typeof a.scores === 'object' && !Array.isArray(a.scores)
+      && Object.entries(a.scores).every(([k, v]) => CBARQ_FACTORS.some((f) => f.key === k) && isNum(v));
+  }
+  function ageDaysAt(birthday, date) { return birthday && date >= birthday ? diffDays(birthday, date) : null; }
+  const ageMonths = (days) => Math.round((days / 30.44) * 10) / 10;
+
+  // Per active factor, oldest first: { factor, points: [{ date, months, score }], baseline, latest, change, dir, tone, flag }.
+  // The baseline is the factor's first reported score. Numbers only: no judgement beyond the colour of a change.
+  function behaviourTrends(list, factors, threshold = BEHAVIOUR_ALERT) {
+    const sorted = list.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    return factors.filter((f) => f.active).map((f) => {
+      const points = sorted.filter((a) => isNum(a.scores[f.key])).map((a) => ({ date: a.date, months: ageMonths(a.ageDays), score: a.scores[f.key] }));
+      const base = points[0], last = points[points.length - 1];
+      const change = points.length > 1 ? round2(last.score - base.score) : null;
+      const dir = change == null ? null : change > 0 ? 'up' : change < 0 ? 'down' : 'same';
+      const tone = !dir || dir === 'same' || f.higher === 'neutral' ? null : (dir === 'up') === (f.higher === 'better') ? 'good' : 'bad';
+      return { factor: f, points, baseline: base ? base.score : null, latest: last ? last.score : null, change, dir, tone,
+        flag: f.higher === 'worse' && change != null && change >= threshold - 1e-9 };
+    });
+  }
+
   // ---------- documents ----------
-  const DOC_KINDS = ['Vaccination certificate', 'Microchip', 'Council registration', 'Insurance', 'Vet record', 'Test result', 'Breeder or rescue papers', 'Receipt', 'Other'];
+  const DOC_KINDS = ['Vaccination certificate', 'Microchip', 'Council registration', 'Insurance', 'Vet record', 'Test result', 'C-BARQ report', 'Breeder or rescue papers', 'Receipt', 'Other'];
   const DOC_MAX = 15 * 1024 * 1024;
   // What a picked file really is, from its first bytes: 'pdf', 'image' or null (refused).
   function docFileType(type, head) {
@@ -804,6 +908,8 @@
     validInsurance, nextRenewal, insuranceWaits, insuranceEvents, RULES,
     SPOT_PHOTO, SPOT_SOONER, validSpot, spotChecks, spotInfo, VET_ASKS, validAsk, vetSheet,
     RECIPES, DINNERS, DINNER_PORTIONS, DINNER_NOTES, DINNER_DONTS, tooYoungForDinners, DINNER_EXTRAS, TREAT_DONTS, EMERGENCY, ER_VETS, TICK_SPOTS, tickCheck,
+    CBARQ_URL, INSTRUMENTS, CBARQ_FACTORS, BEHAVIOUR_ALERT, CBARQ_DAYS, CBARQ_TASKS, behaviourFactors, checkScore, validFactorEdit,
+    validBehaviourSetup, validAssessment, ageDaysAt, ageMonths, behaviourTrends,
     dayJobs, timeline, HEALTH_TYPES, CARE_TITLES, validHealth, healthTimeline, currentMeds,
     DOC_KINDS, DOC_MAX, docFileType, validDoc, fileName, fmtSize,
     fitSize, exifDate, nearestWeight, sortPhotos,

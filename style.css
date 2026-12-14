@@ -243,3 +243,16 @@ details.rules summary { padding: 12px 0; font-size: 19px; font-weight: 600; colo
 #fw-card summary { cursor: pointer; }
 #fw-card summary h2 { display: inline; }
 #fw-card summary small { display: block; color: var(--muted); }
+/* Behaviour (C-BARQ) scores */
+.err { display: block; color: var(--danger); font-size: 16px; min-height: 0; }
+.err:empty { display: none; }
+.bh-f { border-top: 1px solid var(--line); padding-top: 4px; }
+.bh-f label.block { margin-bottom: 2px; }
+.bh-set { border-top: 1px solid var(--line); padding: 6px 0; }
+.bh-note { background: var(--soft); color: var(--ink); border-radius: 14px; padding: 4px 12px; margin: 10px 0; }
+.bh-good { color: var(--good); font-weight: 600; }
+.bh-bad { color: var(--danger); font-weight: 600; }
+.bh-table { width: 100%; border-collapse: collapse; font-size: 17px; margin: 8px 0; }
+.bh-table th, .bh-table td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.bh-table th { color: var(--muted); font-weight: 600; }
+.bh-table td:not(:first-child), .bh-table th:not(:first-child) { white-space: nowrap; }

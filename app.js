@@ -8,8 +8,8 @@
   const P = 'dd_';
   function get(k, fallback) { try { const v = localStorage.getItem(P + k); return v == null ? fallback : JSON.parse(v); } catch (e) { return fallback; } }
   function set(k, v) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) { toast('Could not save: storage is full or blocked'); } }
-  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings', 'health', 'spots', 'asks', 'insurance', 'costs'];
-  const ARRAY_KEYS = ['log', 'sessions', 'enabled', 'health', 'spots', 'asks', 'costs'];
+  const BACKUP_KEYS = ['profile', 'done', 'log', 'sessions', 'progress', 'stepStart', 'enabled', 'social', 'ready', 'notes', 'settings', 'health', 'spots', 'asks', 'insurance', 'costs', 'behaviour', 'cbarqSetup'];
+  const ARRAY_KEYS = ['log', 'sessions', 'enabled', 'health', 'spots', 'asks', 'costs', 'behaviour'];
 
   const S = {
     profile: get('profile', { breed: 'English Staffy' }),
@@ -27,6 +27,8 @@
     asks: get('asks', []),
     insurance: get('insurance', {}),
     costs: get('costs', []),
+    behaviour: get('behaviour', []), // C-BARQ scores (see logic.js)
+    cbarqSetup: get('cbarqSetup', {}), // { yearly, factors: owner's changes to names and ranges }
     settings: get('settings', { radius: 10 }),
   };
   const save = (k) => set(k, S[k]);
@@ -47,7 +49,7 @@
   const ageW = () => L.ageWeeks(S.profile.birthday, today());
   const dogHome = () => L.hasDog(S.profile, today());
   const weightDates = () => S.log.filter((e) => e.type === 'weight').map((e) => e.t.slice(0, 10)).sort();
-  const schedule = () => { const w = weightDates(); return L.careSchedule(S.profile, S.done, today(), { lastWeight: w[w.length - 1] || null, weightCount: w.length, insurance: S.insurance }); };
+  const schedule = () => { const w = weightDates(); return L.careSchedule(S.profile, S.done, today(), { lastWeight: w[w.length - 1] || null, weightCount: w.length, insurance: S.insurance, behaviour: S.behaviour, cbarqYearly: !!S.cbarqSetup.yearly }); };
   const hasSchedule = () => !!(S.profile.birthday && S.profile.homeDate);
   const dogName = () => S.profile.name || 'Your dog';
 
@@ -356,6 +358,167 @@
 
   // ---------- vet visit sheet ----------
   const vetText = () => L.vetSheet({ profile: S.profile, done: S.done, log: S.log, health: S.health, spots: S.spots, asks: S.asks }, today());
+  // ---------- behaviour (C-BARQ scores) ----------
+  // The app never shows C-BARQ questions (copyright): it links to the survey and keeps the scores typed in from the report.
+  // Numbers and changes only, never a judgement such as "normal" or "high".
+  const bhFactors = () => L.behaviourFactors(S.cbarqSetup);
+  const bhNum = (n) => String(Math.round(n * 100) / 100);
+  const BH_TASKS = { cbarq1: 'Baseline', cbarq2: 'Follow-up', cbarqY: 'Yearly' };
+  const BH_FOOTER = '<p class="tiny">Scores are owner-reported via C-BARQ (© James A. Serpell and the University of Pennsylvania). This app does not assess behaviour.</p>';
+  const cbarqLink = (cls = 'btn ghost') => `<a class="${cls}" href="${L.CBARQ_URL}" target="_blank" rel="noopener">Open C-BARQ</a>`;
+  function bhNote(trends) {
+    const f = trends.filter((t) => t.flag);
+    return f.length ? `<div class="bh-note"><p>This score has changed since the baseline. Discuss with your vet or a veterinary behaviourist.</p>
+      <p class="tiny">${f.map((t) => `${esc(t.factor.label)}: ${bhNum(t.baseline)} to ${bhNum(t.latest)}`).join(' · ')}</p></div>` : '';
+  }
+  function behaviourCard() {
+    const list = S.behaviour.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const row = (a) => `<button class="row-btn" data-act="bh-open" data-id="${esc(a.id)}"><span>${esc(fmtDay(a.date))}${a.task ? ` · ${BH_TASKS[a.task]}` : ''}<br>
+      <small>${L.ageMonths(a.ageDays)} months old${a.rater ? ` · ${esc(a.rater)}` : ''} · ${Object.keys(a.scores).length} scores</small></span>${a.docId && docById(a.docId) ? '<span class="chip">📎</span>' : ''}</button>`;
+    return `<section class="card"><h2>Behaviour</h2>
+      <p class="muted">Fill in the C-BARQ behaviour survey on its website, then type the factor scores from your report here to follow them over time.</p>
+      <div class="form-row">${cbarqLink()}<button class="btn" data-act="bh-new">Add scores</button></div>
+      ${bhNote(L.behaviourTrends(S.behaviour, bhFactors()))}
+      ${list.length ? list.map(row).join('') + '<button class="btn ghost" data-act="bh-trends">Trends</button>' : '<p class="muted">No scores yet.</p>'}
+      <p><button class="link" data-act="bh-setup">Factor names, ranges and yearly reminder</button></p>${BH_FOOTER}</section>`;
+  }
+
+  // task: the care item this completes when opened from a reminder.
+  function bhSheet(id, task) {
+    const a = S.behaviour.find((x) => x.id === id);
+    if (!a && !S.profile.birthday) {
+      return sheet(`<h2>Add scores</h2><p>Add the birthday in Settings first. Each set of scores is saved with the age it was done at.</p><button class="btn" data-act="bh-settings">Open Settings</button>`);
+    }
+    const open = schedule().filter((i) => i.bh && i.status !== 'done').map((i) => i.id);
+    const choices = L.CBARQ_TASKS.filter((t) => open.includes(t) || (a && a.task === t));
+    const pick = a ? a.task : task !== undefined ? task : open.find((t) => t !== 'cbarqY') || null;
+    const lastRater = (S.behaviour.slice().sort((x, y) => (x.date < y.date ? 1 : -1))[0] || {}).rater || '';
+    const v = a || { date: today(), rater: lastRater, notes: '', scores: {} };
+    const doc = a && a.docId && docById(a.docId);
+    sheet(`<h2>${a ? 'C-BARQ scores' : 'Add C-BARQ scores'}</h2>
+      <p class="tiny">Type each factor score from your C-BARQ report.</p>${cbarqLink('btn ghost sm')}
+      <div class="form-row"><label class="block">Date completed<input id="bh-date" type="date" value="${v.date}" max="${today()}" min="${esc(S.profile.birthday || '')}"></label>
+      <label class="block">Filled in by<input id="bh-rater" value="${esc(v.rater)}" maxlength="40" placeholder="Your name"></label></div>
+      <label class="block">Counts as<select id="bh-task">${choices.map((t) => `<option value="${t}" ${t === pick ? 'selected' : ''}>C-BARQ ${BH_TASKS[t].toLowerCase()}</option>`).join('')}
+        <option value="" ${pick ? '' : 'selected'}>An extra check</option></select></label>
+      <small class="err" id="bh-e-date"></small>
+      <h3>Scores</h3>
+      ${bhFactors().filter((f) => f.active).map((f) => {
+        const nr = !!a && !(f.key in a.scores);
+        return `<div class="bh-f"><label class="block">${esc(f.label)} <small>(${f.min} to ${f.max})</small>
+          <input id="bh-s-${f.key}" data-bh="${f.key}" inputmode="decimal" autocomplete="off" value="${nr || v.scores[f.key] == null ? '' : v.scores[f.key]}" ${nr ? 'disabled' : ''}></label>
+          <label class="inline tiny"><input type="checkbox" data-bhnr="${f.key}" ${nr ? 'checked' : ''}> Not reported</label>
+          <small class="err" id="bh-e-${f.key}"></small></div>`;
+      }).join('')}
+      <label class="block">Notes<textarea id="bh-notes" rows="3" placeholder="Anything going on at the time">${esc(v.notes)}</textarea></label>
+      ${doc ? docRow(doc) : ''}
+      <label class="btn ghost"><span id="bh-doc-label">${doc ? 'Replace the report' : 'Attach the report (photo or PDF)'}</span><input id="bh-doc" type="file" accept="image/*,application/pdf" hidden></label>
+      <p id="bh-left" class="tiny"></p>
+      <button class="btn" id="bh-save" data-act="bh-save" data-id="${esc(a ? a.id : '')}" disabled>Save</button>
+      ${a ? `<br><button class="link danger" data-act="bh-del" data-id="${esc(a.id)}">Delete these scores</button>` : ''}`);
+    bhRead();
+  }
+  // Checks the form as it's typed in: shows each problem under its field and only enables Save when all is well.
+  // Empty boxes count as unfinished but get no message until something has been typed in them.
+  function bhRead() {
+    const out = { scores: {}, ok: true, left: 0 };
+    for (const f of bhFactors().filter((x) => x.active)) {
+      const inp = $(`#bh-s-${f.key}`), nr = $(`[data-bhnr="${f.key}"]`).checked;
+      inp.disabled = nr;
+      const r = nr ? {} : L.checkScore(inp.value, f);
+      if (r.error) { out.ok = false; if (!inp.value.trim()) out.left++; }
+      if (r.value != null) out.scores[f.key] = r.value;
+      $(`#bh-e-${f.key}`).textContent = r.error && inp.value.trim() ? r.error : '';
+      inp.setAttribute('aria-invalid', r.error && inp.value.trim() ? 'true' : 'false');
+    }
+    const date = $('#bh-date').value, bd = S.profile.birthday;
+    const dateErr = !date ? 'Pick the date it was completed' : date > today() ? 'That date is in the future' : bd && date < bd ? 'That is before the birthday' : '';
+    $('#bh-e-date').textContent = dateErr;
+    if (dateErr) out.ok = false;
+    $('#bh-left').textContent = out.left ? `${out.left} score${out.left === 1 ? '' : 's'} still to fill in (or tick "Not reported")` : '';
+    $('#bh-save').disabled = !out.ok;
+    return out;
+  }
+  async function bhSave(id) {
+    const r = bhRead(); if (!r.ok) return;
+    const old = S.behaviour.find((x) => x.id === id);
+    const date = $('#bh-date').value;
+    let docId = old ? old.docId : null;
+    const file = $('#bh-doc').files[0];
+    if (file) {
+      await docsLoaded;
+      if (docsState !== 'ready') return toast('Document storage is not available in this browser');
+      try {
+        const rec = await addDocFile(file, null);
+        const next = { ...rec, kind: 'C-BARQ report', title: 'C-BARQ report', date };
+        await DocDB.put(next); Object.assign(rec, next); docId = rec.id;
+      } catch (e) { return toast(`Couldn't add the report: ${e && e.name === 'QuotaExceededError' ? 'storage is full' : e.message}`); }
+    }
+    // Scores for factors switched off since are kept.
+    const on = new Set(bhFactors().filter((f) => f.active).map((f) => f.key));
+    const kept = old ? Object.fromEntries(Object.entries(old.scores).filter(([k]) => !on.has(k))) : {};
+    const e = { id: id || newId(), instrument: 'cbarq', date, ageDays: L.ageDaysAt(S.profile.birthday, date), rater: $('#bh-rater').value.trim(),
+      notes: $('#bh-notes').value.trim(), docId, task: $('#bh-task').value || null, scores: { ...kept, ...r.scores } };
+    if (!L.validAssessment(e)) return toast('Check the birthday in Settings, then try again');
+    const i = S.behaviour.findIndex((x) => x.id === e.id);
+    if (i >= 0) S.behaviour[i] = e; else S.behaviour.push(e);
+    save('behaviour'); closeSheet(); toast(e.task ? `Saved. ${BH_TASKS[e.task]} check done` : 'Saved'); render();
+  }
+
+  function bhChart(t) {
+    const W = 320, H = 96, l = 30, r = 12, top = 10, bot = 22;
+    const { min, max } = t.factor, ps = t.points, m0 = ps[0].months, m1 = ps[ps.length - 1].months;
+    // The y axis is always the factor's whole range, so small changes don't look big.
+    const x = (m) => l + (W - l - r) * (m1 === m0 ? 0.5 : (m - m0) / (m1 - m0));
+    const y = (s) => H - bot - (H - top - bot) * ((s - min) / (max - min));
+    const pts = ps.map((p) => `${x(p.months).toFixed(1)},${y(p.score).toFixed(1)}`).join(' ');
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t.factor.label)}: ${ps.map((p) => `${bhNum(p.score)} at ${p.months} months`).join(', ')}">
+      <line x1="${l}" x2="${W - r}" y1="${y(min)}" y2="${y(min)}" stroke="var(--line)"/><line x1="${l}" x2="${W - r}" y1="${y(max)}" y2="${y(max)}" stroke="var(--line)"/>
+      ${ps.length > 1 ? `<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>` : ''}
+      ${ps.map((p) => `<circle cx="${x(p.months).toFixed(1)}" cy="${y(p.score).toFixed(1)}" r="3.5" fill="var(--accent)"/>`).join('')}
+      <text x="2" y="${y(max) + 5}" class="ax">${max}</text><text x="2" y="${y(min) + 5}" class="ax">${min}</text>
+      <text x="${l}" y="${H - 3}" class="ax">${m0} mo</text>${m1 !== m0 ? `<text x="${W - r}" y="${H - 3}" class="ax" text-anchor="end">${m1} mo</text>` : ''}</svg>`;
+  }
+  function bhTrends() {
+    const ts = L.behaviourTrends(S.behaviour, bhFactors()).filter((t) => t.points.length);
+    const arrow = { up: '↑', down: '↓', same: '→' };
+    const change = (t) => (t.change == null ? '–' : `<span class="${t.tone ? `bh-${t.tone}` : ''}">${arrow[t.dir]} ${t.change > 0 ? '+' : ''}${bhNum(t.change)}</span>`);
+    sheet(`<h2>Behaviour trends</h2>${bhNote(ts)}
+      ${ts.length ? `<table class="bh-table"><thead><tr><th>Factor</th><th>Baseline</th><th>Latest</th><th>Change</th></tr></thead><tbody>
+        ${ts.map((t) => `<tr><td>${esc(t.factor.label)}</td><td>${bhNum(t.baseline)}</td><td>${t.points.length > 1 ? bhNum(t.latest) : '–'}</td><td>${change(t)}</td></tr>`).join('')}</tbody></table>
+        <p class="tiny">Baseline is each factor's first score. Green and red only show whether the change is in the direction C-BARQ counts as better or worse; some factors have no direction.</p>
+        ${ts.map((t) => `<h3>${esc(t.factor.label)}</h3>${bhChart(t)}`).join('')}<p class="tiny">Along the bottom: age in months.</p>` : '<p class="muted">No scores for the factors that are switched on.</p>'}
+      ${BH_FOOTER}`);
+  }
+  function bhSetupSheet() {
+    sheet(`<h2>Behaviour settings</h2>
+      <label class="inline"><input type="checkbox" id="bh-yearly" ${S.cbarqSetup.yearly ? 'checked' : ''}> Remind me every year after the follow-up</label>
+      <h3>Factors</h3><p class="tiny">Match the names and ranges to your C-BARQ report. Switched-off factors are left out of the form and trends; scores already saved for them are kept.</p>
+      ${bhFactors().map((f) => `<div class="bh-set"><label class="inline"><input type="checkbox" data-bhon="${f.key}" ${f.active ? 'checked' : ''}> Show</label>
+        <label class="block">Name<input data-bhlabel="${f.key}" value="${esc(f.label)}" maxlength="60"></label>
+        <div class="form-row"><label class="block">Lowest<input data-bhmin="${f.key}" inputmode="decimal" value="${f.min}"></label>
+        <label class="block">Highest<input data-bhmax="${f.key}" inputmode="decimal" value="${f.max}"></label></div></div>`).join('')}
+      <button class="btn" data-act="bh-setup-save">Save</button><br><button class="link" data-act="bh-setup-reset">Put names and ranges back to the defaults</button>`);
+  }
+  function bhSetupSave() {
+    const factors = {};
+    for (const f of L.CBARQ_FACTORS) {
+      const label = $(`[data-bhlabel="${f.key}"]`).value.trim(), lo = $(`[data-bhmin="${f.key}"]`).value.trim(), hi = $(`[data-bhmax="${f.key}"]`).value.trim();
+      const min = Number(lo), max = Number(hi);
+      if (!label) return toast('Every factor needs a name');
+      if (lo === '' || hi === '' || !Number.isFinite(min) || !Number.isFinite(max) || min >= max) return toast(`${label}: the lowest score must be a number below the highest`);
+      const e = {};
+      if (label !== f.label) e.label = label;
+      if (min !== f.min) e.min = min;
+      if (max !== f.max) e.max = max;
+      if (!$(`[data-bhon="${f.key}"]`).checked) e.active = false;
+      if (Object.keys(e).length) factors[f.key] = e;
+    }
+    const setup = { ...($('#bh-yearly').checked ? { yearly: true } : {}), ...(Object.keys(factors).length ? { factors } : {}) };
+    if (!L.validBehaviourSetup(setup)) return toast('Could not save those settings');
+    S.cbarqSetup = setup; save('cbarqSetup'); closeSheet(); toast('Saved'); render();
+  }
+
   function vetCard() {
     const ideas = L.VET_ASKS.filter((t) => !S.asks.some((q) => q.text === t));
     return `<section class="card"><h2>Vet visit</h2>
@@ -524,7 +687,7 @@
     const x = job.item;
     if (job.kind === 'train') return { title: x.title, sub: `Training, 2 to 5 minutes. Step ${x.step + 1}: ${x.stepTitle}`, button: ['Start', `data-act="plan" data-plan="${x.plan}"`] };
     return { title: x.title, sub: x.due === today() ? 'Due today' : `Was due ${fmtDate(x.due)}, ${relDays(x.due)}`, late: x.due < today(),
-      button: x.id === 'weigh' ? ['Weigh', 'data-act="weigh"'] : ['Done', `data-act="done" data-id="${x.id}"`] };
+      button: careButton(x) };
   }
   function nextUpCard(job) {
     if (!job) return '<section class="card hero"><p class="muted">Next up</p><h2>All done for today</h2></section>';
@@ -745,12 +908,14 @@
     const when = i.status === 'done' ? `Done ${fmtDate(i.doneOn)}` : `${fmtDate(i.due)} · ${relDays(i.due)}`;
     return `<div class="care"><div><b>${esc(i.title)}</b><br><small>${esc(when)}</small></div>
       <span class="chip st-${i.status}">${label}</span>
-      ${i.status !== 'done' ? `<button class="btn sm" data-act="${i.id === 'weigh' ? 'weigh' : 'done'}" data-id="${i.id}">${i.id === 'weigh' ? 'Weigh' : 'Done'}</button>` : ''}</div>`;
+      ${i.status !== 'done' ? `<button class="btn sm" ${careButton(i)[1]}>${careButton(i)[0]}</button>` : ''}</div>`;
   }
+  // Weigh-ins open the scales; C-BARQ checks are done by saving scores; the rest just take a date.
+  const careButton = (i) => (i.id === 'weigh' ? ['Weigh', 'data-act="weigh"'] : i.bh ? ['Add scores', `data-act="bh-new" data-task="${i.id}"`] : ['Done', `data-act="done" data-id="${i.id}"`]);
 
-  const JUMPS = ['Vet visit', 'Health log', 'Skin and lumps', 'Documents', 'Insurance', 'Local rules', 'Recipes'];
+  const JUMPS = ['Vet visit', 'Health log', 'Skin and lumps', 'Behaviour', 'Documents', 'Insurance', 'Local rules', 'Recipes'];
   const jumpRow = () => `<nav class="tags jumps" aria-label="Jump to">${JUMPS.map((t) => `<button class="tag" data-act="jump" data-to="${t}">${t}</button>`).join('')}</nav>`;
-  const viewCare = () => jumpRow() + scheduleCard() + vetCard() + healthCard() + spotsCard() + docsCard() + insuranceCard() + rulesCard() + recipesCard();
+  const viewCare = () => jumpRow() + scheduleCard() + vetCard() + healthCard() + spotsCard() + behaviourCard() + docsCard() + insuranceCard() + rulesCard() + recipesCard();
   function scheduleCard() {
     if (!hasSchedule()) {
       return `<section class="card"><h2>Care schedule</h2><p>Add the puppy's birthday and homecoming date in Settings (both are needed: every date counts from them). Vaccinations, worming, flea and tick, council registration and weigh-ins are then worked out from them.</p><button class="btn" data-act="tab" data-tab="more">Open Settings</button></section>`;
@@ -853,7 +1018,8 @@
       <li>Local rules: City of Gold Coast, Queensland Government, RSPCA Queensland (linked in the card)</li>
       <li>Lump advice: PDSA, University of Illinois College of Veterinary Medicine</li>
       <li>First-aid guide: each card names its sources (RSPCA, RECOVER, AWLQ, Greencross, Vet Voice and others)</li>
-      <li>Training: reward-based methods as recommended by RSPCA Australia</li></ul></section>`;
+      <li>Training: reward-based methods as recommended by RSPCA Australia</li>
+      <li>Behaviour scores: C-BARQ, © James A. Serpell and the University of Pennsylvania (scores you type in; no survey text is kept)</li></ul></section>`;
     return em + (dogHome() ? '' : ready) + profile + sitterCard + (dogHome() ? ready : '') + backup + about;
   }
 
@@ -998,6 +1164,19 @@
     else if (a === 'vet-share' && navigator.share) { try { await navigator.share({ title: `${dogName()}: vet visit`, text: vetText() }); } catch (e) { /* cancelled */ } }
     else if (a === 'vet-share' || a === 'vet-copy') { try { await navigator.clipboard.writeText(vetText()); toast('Copied'); } catch (e) { toast('Copy failed'); } }
     else if (a === 'vet-log') healthSheet(null, { type: 'vet', date: today(), title: 'Vet visit', note: S.asks.map((q) => q.text).join('\n') });
+    else if (a === 'bh-new') bhSheet(null, b.dataset.task);
+    else if (a === 'bh-open') bhSheet(b.dataset.id);
+    else if (a === 'bh-save') { b.disabled = true; try { await bhSave(b.dataset.id); } finally { b.disabled = false; } } // one save per tap while a report is added
+    else if (a === 'bh-del') {
+      if (!confirm('Delete these scores? The report stays in Documents.')) return;
+      S.behaviour = S.behaviour.filter((x) => x.id !== b.dataset.id); save('behaviour'); closeSheet(); toast('Deleted'); render();
+    } else if (a === 'bh-trends') bhTrends();
+    else if (a === 'bh-setup') bhSetupSheet();
+    else if (a === 'bh-setup-save') bhSetupSave();
+    else if (a === 'bh-setup-reset') {
+      if (!confirm('Put all factor names and ranges back to the defaults?')) return;
+      S.cbarqSetup = S.cbarqSetup.yearly ? { yearly: true } : {}; save('cbarqSetup'); bhSetupSheet(); render(); toast('Back to the defaults');
+    } else if (a === 'bh-settings') { closeSheet(); tab = 'more'; render(); window.scrollTo(0, 0); }
     else if (a === 'spot-new') spotSheet();
     else if (a === 'spot-open') spotSheet(b.dataset.id);
     else if (a === 'spot-photo') spotPhoto(b.dataset.id, b.dataset.spot);
@@ -1099,7 +1278,9 @@
     } else if (t.id === 'doc-input') {
       const files = [...t.files], hid = t.dataset.health || null; t.value = '';
       if (files.length) { toast('Adding…'); addDocs(files, hid); }
-    } else if (t.id === 'sp-photo') $('#sp-photo-label').textContent = t.files.length ? 'Photo chosen ✓' : 'Add a photo';
+    } else if (t.dataset.bhnr || t.id === 'bh-date') bhRead();
+    else if (t.id === 'bh-doc') $('#bh-doc-label').textContent = t.files.length ? 'Report chosen ✓' : 'Attach the report (photo or PDF)';
+    else if (t.id === 'sp-photo') $('#sp-photo-label').textContent = t.files.length ? 'Photo chosen ✓' : 'Add a photo';
     else if (t.dataset.act === 'spot-vet' || t.dataset.act === 'spot-gone') {
       const s = S.spots.find((x) => x.id === t.dataset.id); if (!s) return;
       if (t.dataset.act === 'spot-vet') s.vetSeen = t.checked ? today() : null; else s.gone = t.checked;
@@ -1123,6 +1304,8 @@
         if (d.asks && !d.asks.every(L.validAsk)) throw new Error('damaged: vet questions');
         if ('insurance' in d && !L.validInsurance(d.insurance)) throw new Error('damaged: insurance');
         if (d.costs && !d.costs.every(L.validCost)) throw new Error('damaged: expenses');
+        if (d.behaviour && !d.behaviour.every(L.validAssessment)) throw new Error('damaged: behaviour scores');
+        if ('cbarqSetup' in d && !L.validBehaviourSetup(d.cbarqSetup)) throw new Error('damaged: behaviour settings');
         // Backups made before documents existed have no `docs`; those leave this phone's documents alone.
         if ('docs' in d && !(Array.isArray(d.docs) && d.docs.every(L.validDoc))) throw new Error('damaged: documents');
         await docsLoaded;
@@ -1140,6 +1323,9 @@
       }).catch((e) => toast('Could not read that file: ' + e.message));
     }
   });
+
+  // The score form checks itself as you type.
+  document.addEventListener('input', (ev) => { if (ev.target.dataset.bh || ev.target.id === 'bh-date') bhRead(); });
 
   $('.tabbar').addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;

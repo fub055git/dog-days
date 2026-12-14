@@ -317,7 +317,7 @@ test('every care schedule item that can be ticked off has a history title', () =
   const done = {};
   for (let i = 0; i < 6; i++) {
     for (const it of L.careSchedule({ birthday: '2026-11-01', homeDate: '2026-12-27' }, done, '2027-06-01', { insurance: { renews: '2027-12-01' } })) {
-      if (it.id === 'weigh') continue;
+      if (it.id === 'weigh' || it.bh) continue; // C-BARQ checks are done by saving scores, not ticked off
       ids.add(it.id); done[it.id] ||= ['2027-03-01'];
     }
   }
